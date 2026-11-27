@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#1C4B39" />
+  <meta name="description" content="HerbLens（本草之镜）交互式项目工程蓝图与认知图鉴：全景总装、核心概念、架构推演、设计理据与研究主线。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%231C4B39'/%3E%3Cpath d='M9 31Q11 11 31 7Q32 27 14 29M11 30L27 12' fill='none' stroke='%23E9F2ED' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <title>HerbLens Atlas · 本草之镜认知图鉴</title>
+  <link rel="stylesheet" href="atlas/atlas.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main-stage">跳至主画布</a>
+
+  <div class="atlas-app">
+    <header class="atlas-header">
+      <div class="header-inner">
+        <div class="header-left">
+          <button class="brand" type="button" id="brand-home" aria-label="HerbLens Atlas 全景总装图">
+            <span class="brand-mark" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 19c4-7 8-11 14-14M6 16C5 9 11 6 19 5c0 8-5 14-13 13"/></svg>
+            </span>
+            <span>HerbLens<span class="brand-sub">Atlas</span></span>
+          </button>
+          <nav class="top-nav" id="desktop-nav" aria-label="主认知视角"></nav>
+        </div>
+
+        <div class="header-actions">
+          <button class="hash-pill mono" type="button" id="hash-copy-btn" title="复制当前实体深链接">#blueprint</button>
+          <button class="search-trigger" type="button" id="search-open-btn" aria-label="搜索概念、决策与研究">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>搜索图鉴</span>
+            <kbd id="search-kbd">Ctrl K</kbd>
+          </button>
+          <a class="icon-link" href="https://github.com/ppshuX/HerbLens" target="_blank" rel="noopener noreferrer" aria-label="查看 GitHub 项目仓库" title="GitHub 项目仓库">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <nav class="mobile-nav" id="mobile-nav" aria-label="移动端主视角"></nav>
+
+    <div id="audit-banner" class="audit-banner" hidden aria-live="polite"></div>
+
+    <div class="workspace" id="workspace">
+      <main class="main-stage" id="main-stage" tabindex="-1"></main>
+      <div class="insp-backdrop" id="insp-backdrop" aria-hidden="true"></div>
+      <aside class="inspector closed" id="inspector" role="complementary" aria-label="透镜检查器"></aside>
+    </div>
+
+    <div class="cmdk-backdrop" id="cmdk-backdrop" aria-hidden="true">
+      <div class="cmdk-box" role="dialog" aria-modal="true" aria-labelledby="cmdk-title">
+        <div class="cmdk-input-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#73827A" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <label class="sr-only" id="cmdk-title" for="cmdk-input">搜索 HerbLens Atlas</label>
+          <input id="cmdk-input" class="cmdk-input" type="search" autocomplete="off" placeholder="搜索概念、决策编号（D05 / D15）、课题场景或研究主线…" />
+          <span class="mono cmdk-esc">ESC</span>
+        </div>
+        <div class="cmdk-list" id="cmdk-list" role="listbox" aria-label="搜索结果"></div>
+        <div class="cmdk-foot mono">
+          <span>↑↓ 选择 · Enter 直达对应视角与上下文详情</span>
+          <span>Ctrl+K / ⌘K</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <noscript>
+    <div style="max-width:680px;margin:40px auto;padding:24px;font-family:sans-serif;line-height:1.7;">
+      <h1>HerbLens Atlas</h1>
+      <p>本图鉴的交互式蓝图需要启用 JavaScript。您也可以直接阅读权威正文：<a href="concept-baseline.md">docs/concept-baseline.md</a>。</p>
+    </div>
+  </noscript>
+
+  <script src="atlas/atlas-data.js"></script>
+  <script src="atlas/atlas.js"></script>
+</body>
+</html>
