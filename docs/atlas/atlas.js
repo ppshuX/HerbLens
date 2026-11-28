@@ -18,6 +18,8 @@
     archMech: "evidence",
     archCase: null,
     archStep: 0,
+    itTab: "all",
+    itFocus: null,
     decCluster: "skill-form",
     decCode: "D05",
     decOption: "opt_builtin",
@@ -150,6 +152,7 @@
     state.sourceMode = false;
     state.inspectorOpen = false;
     state.focusEntity = null;
+    state.itFocus = null;
     if (!DATA.views.some((x) => x.id === v)) {
       state.view = "blueprint";
       state.bpScenario = "all";
@@ -233,6 +236,7 @@
     state.sourceMode = false;
     state.inspectorOpen = Boolean(openInsp);
     state.focusEntity = null;
+    state.itFocus = null;
     if (viewId === "blueprint") {
       state.bpScenario = (sub && DATA.tasks[sub]) ? sub : "all";
       state.focusEntity = state.bpScenario !== "all" ? `task:${state.bpScenario}` : null;
@@ -1687,6 +1691,433 @@
           </div>
         `}
       </div>
+
+      ${state.archMech === "routing" ? renderInquireTreeSection() : ""}
+    `;
+  }
+
+  /* =========================================================================
+     INQUIRE TREE · SOURCE-VERIFIED SKILL ARCHITECTURE (UNDER ARCHITECTURE 01)
+     ========================================================================= */
+  function renderInquireTreeFocusStrip(kind, key) {
+    const it = DATA.inquireTree;
+    if (!it || !key) return "";
+    const item = kind === "file" ? it.files[key] : it.flowNodes[key];
+    if (!item) return "";
+    const isSafety = key === "safety" || key === "safety_rail";
+    const isWarn = key === "gate";
+    return `
+      <div class="it-detail-strip ${isSafety ? "safety" : (isWarn ? "warn" : "")}">
+        <div class="it-detail-main">
+          <div class="it-detail-head">
+            <span class="it-layer-pill mono">${esc(item.layer)}</span>
+            <strong>${esc(item.title)}</strong>
+            ${item.path ? `<span class="mono" style="font-size:11px;color:var(--ink-muted);">${esc(item.path)}</span>` : ""}
+          </div>
+          <p class="it-detail-text">${esc(item.summary)}</p>
+          <div class="it-dep-pills">
+            ${(item.deps || []).map((d) => `<span class="it-dep-pill mono">${esc(d)}</span>`).join("")}
+          </div>
+        </div>
+        <button type="button" class="focus-ghost-btn mono" data-action="it-clear" aria-label="关闭源码节点说明">✕</button>
+      </div>
+    `;
+  }
+
+  function renderInquireTreeDepSvg() {
+    const sel = (k) => state.itFocus && state.itFocus.kind === "file" && state.itFocus.key === k;
+    const box = (k, baseFill = "#FFFFFF", baseStroke = "#C2CCBA", textCol = "#141C18", subCol = "#67766E") => {
+      if (sel(k)) return { fill: "#1C4B39", stroke: "#1C4B39", text: "#FFFFFF", sub: "rgba(255,255,255,0.84)", badgeBg: "rgba(255,255,255,0.18)", badgeTxt: "#FFFFFF", sw: 2.1 };
+      return { fill: baseFill, stroke: baseStroke, text: textCol, sub: subCol, badgeBg: "#E6F1EB", badgeTxt: "#1C4B39", sw: 1.25 };
+    };
+    const sSkill = box("skill", "#F1F7F4", "#2A6A51");
+    const sInter = box("interaction");
+    const sInq = box("inquiry");
+    const sDiag = box("diagnosis");
+    const sRep = box("report");
+    const sTcm = box("tcm", "#FBFBF7", "#B8C4B2");
+    const sSrc = box("sources", "#FBFBF7", "#B8C4B2");
+    const sSafeSel = sel("safety");
+
+    return `
+      <svg class="svg-diagram" viewBox="0 0 1020 524" role="img" aria-label="图一：Inquire Tree 八文件依赖关系图">
+        <defs>
+          <marker id="it-arr-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#2A6A51"/></marker>
+          <marker id="it-arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#5B6E64"/></marker>
+          <marker id="it-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#B45309"/></marker>
+          <marker id="it-arr-safe" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#9F2D20"/></marker>
+        </defs>
+
+        <!-- Layer Tags (positioned in clear whitespace, zero edge crossings) -->
+        <text x="30" y="34" class="mono" font-size="10.5" font-weight="600" fill="#718078">LAYER 01 · 总入口</text>
+        <text x="30" y="95" class="mono" font-size="10.5" font-weight="600" fill="#718078">LAYER 02 · 四阶段执行文件</text>
+        <text x="346" y="308" class="mono" font-size="10.5" font-weight="600" fill="#718078">LAYER 03 · 共享专业依据</text>
+        <text x="30" y="431" class="mono" font-size="10.5" font-weight="600" fill="#9F2D20">LAYER 04 · 全局约束</text>
+
+        <!-- SKILL.md -> 4-Stage Routing Bus -->
+        <path class="svg-edge" d="M 510 80 L 510 100" fill="none" stroke="#2A6A51" stroke-width="1.5"/>
+        <path class="svg-edge" d="M 136 100 L 883 100" fill="none" stroke="#2A6A51" stroke-width="1.5"/>
+        <path class="svg-edge" d="M 136 100 L 136 126" fill="none" stroke="#2A6A51" stroke-width="1.45" marker-end="url(#it-arr-pine)"/>
+        <path class="svg-edge" d="M 385 100 L 385 126" fill="none" stroke="#2A6A51" stroke-width="1.45" marker-end="url(#it-arr-pine)"/>
+        <path class="svg-edge" d="M 634 100 L 634 126" fill="none" stroke="#2A6A51" stroke-width="1.45" marker-end="url(#it-arr-pine)"/>
+        <path class="svg-edge" d="M 883 100 L 883 126" fill="none" stroke="#2A6A51" stroke-width="1.45" marker-end="url(#it-arr-pine)"/>
+        <text x="522" y="95" font-size="10.5" fill="#4A5951">按阶段依次路由</text>
+
+        <!-- Forward Pipeline Arrows between 4 Stages -->
+        <line class="svg-edge" x1="242" y1="173" x2="277" y2="173" stroke="#1C4B39" stroke-width="1.65" marker-end="url(#it-arr-pine)"/>
+        <path class="flow-alive" d="M 242 173 L 277 173" fill="none" stroke="#1C4B39" stroke-width="1.7" stroke-linecap="round" opacity="0.55"/>
+        <line class="svg-edge" x1="491" y1="173" x2="526" y2="173" stroke="#1C4B39" stroke-width="1.65" marker-end="url(#it-arr-pine)"/>
+        <path class="flow-alive" d="M 491 173 L 526 173" fill="none" stroke="#1C4B39" stroke-width="1.7" stroke-linecap="round" opacity="0.55"/>
+        <line class="svg-edge" x1="740" y1="173" x2="775" y2="173" stroke="#1C4B39" stroke-width="1.65" marker-end="url(#it-arr-pine)"/>
+        <path class="flow-alive" d="M 740 173 L 775 173" fill="none" stroke="#1C4B39" stroke-width="1.7" stroke-linecap="round" opacity="0.55"/>
+
+        <!-- Return Loop: diagnosis-method -> inquiry-method -->
+        <path class="svg-edge" d="M 544 218 L 544 246 L 468 246 L 468 220" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#it-arr-warn)"/>
+        <path class="flow-alive" d="M 544 218 L 544 246 L 468 246 L 468 220" fill="none" stroke="#B45309" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+        <rect x="454" y="236" width="104" height="20" rx="10" fill="#FDF5E9" stroke="#B45309" stroke-width="1"/>
+        <text x="506" y="250" text-anchor="middle" font-size="10" font-weight="600" fill="#B45309">↺ 缺口返回补问</text>
+
+        <!-- interaction.md -> safety-and-limits.md (clear of LAYER 04 label at x=30..142) -->
+        <path class="svg-edge" d="M 174 218 L 174 438" fill="none" stroke="#9F2D20" stroke-width="1.45" stroke-dasharray="5 3.5" marker-end="url(#it-arr-safe)"/>
+        <rect x="124" y="316" width="100" height="22" rx="11" fill="#FCF2F0" stroke="#9F2D20" stroke-width="1"/>
+        <text x="174" y="331" text-anchor="middle" font-size="10.5" font-weight="600" fill="#9F2D20">前置必读遵守</text>
+
+        <!-- inquiry-method.md -> tcm-methodology.md -->
+        <path class="svg-edge" d="M 332 218 L 332 314" fill="none" stroke="#2A6A51" stroke-width="1.45" marker-end="url(#it-arr-pine)"/>
+        <text x="324" y="270" text-anchor="end" font-size="10.5" fill="#1C4B39">必读 · #coverage</text>
+
+        <!-- diagnosis-method.md -> tcm-methodology.md -->
+        <path class="svg-edge" d="M 566 218 L 566 314" fill="none" stroke="#2A6A51" stroke-width="1.45" marker-end="url(#it-arr-pine)"/>
+        <text x="574" y="266" font-size="10.5" fill="#4A5951">参照原则</text>
+
+        <!-- inquiry-method.md -> sources.md (clean halo bridge over x=566) -->
+        <path d="M 412 218 L 412 284 L 656 284 L 656 314" fill="none" stroke="#FCFBF8" stroke-width="5.5"/>
+        <path class="svg-edge" d="M 412 218 L 412 284 L 656 284 L 656 314" fill="none" stroke="#5B6E64" stroke-width="1.35" stroke-dasharray="4 3" marker-end="url(#it-arr-muted)"/>
+        <rect x="438" y="274" width="96" height="20" rx="10" fill="#F7F7F2" stroke="#CFD7C8" stroke-width="1"/>
+        <text x="486" y="288" text-anchor="middle" font-size="10" fill="#4A5951">按需深查资料</text>
+
+        <!-- diagnosis-method.md -> sources.md -->
+        <path class="svg-edge" d="M 702 218 L 702 314" fill="none" stroke="#2A6A51" stroke-width="1.45" marker-end="url(#it-arr-pine)"/>
+        <text x="710" y="270" font-size="10.5" fill="#1C4B39">定位原始资料</text>
+
+        <!-- report-template.md -> sources.md#report-sources -->
+        <path class="svg-edge" d="M 883 218 L 883 314" fill="none" stroke="#5B6E64" stroke-width="1.35" stroke-dasharray="4 3" marker-end="url(#it-arr-muted)"/>
+        <text x="891" y="270" font-size="10.5" fill="#4A5951">#report-sources</text>
+
+        <!-- tcm-methodology.md -> sources.md -->
+        <line class="svg-edge" x1="582" y1="358" x2="620" y2="358" stroke="#5B6E64" stroke-width="1.45" marker-end="url(#it-arr-muted)"/>
+        <text x="601" y="349" text-anchor="middle" font-size="9.5" fill="#4A5951">索引</text>
+
+        <!-- safety-and-limits.md -> sources.md#safety -->
+        <path class="svg-edge" d="M 806 440 L 806 402" fill="none" stroke="#9F2D20" stroke-width="1.35" stroke-dasharray="4 3" marker-end="url(#it-arr-safe)"/>
+        <text x="815" y="426" font-size="10.5" fill="#9F2D20">参考 #safety</text>
+
+        <!-- LAYER 1 NODE: SKILL.md -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 SKILL.md" data-action="it-select" data-kind="file" data-key="skill">
+          <rect class="box" x="330" y="18" width="360" height="62" rx="9" fill="${sSkill.fill}" stroke="${sSkill.stroke}" stroke-width="${sSkill.sw}"/>
+          <text x="510" y="44" text-anchor="middle" font-size="14.5" font-weight="700" class="mono" fill="${sSkill.text}">SKILL.md</text>
+          <text x="510" y="65" text-anchor="middle" font-size="11.5" fill="${sSkill.sub}">显式触发入口 · 四阶段执行路由总表</text>
+        </g>
+
+        <!-- LAYER 2 NODES: 4 Stage Execution Files -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 interaction.md" data-action="it-select" data-kind="file" data-key="interaction">
+          <rect class="box" x="30" y="128" width="212" height="90" rx="9" fill="${sInter.fill}" stroke="${sInter.stroke}" stroke-width="${sInter.sw}"/>
+          <rect x="42" y="138" width="84" height="18" rx="9" fill="${sInter.badgeBg}"/>
+          <text x="84" y="150.5" text-anchor="middle" font-size="10" font-weight="650" fill="${sInter.badgeTxt}">阶段 1 · 开场</text>
+          <text x="136" y="176" text-anchor="middle" font-size="13.5" font-weight="700" class="mono" fill="${sInter.text}">interaction.md</text>
+          <text x="136" y="198" text-anchor="middle" font-size="10.5" fill="${sInter.sub}">承接主诉 · 告知流程 · 直入下阶段</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 inquiry-method.md" data-action="it-select" data-kind="file" data-key="inquiry">
+          <rect class="box" x="279" y="128" width="212" height="90" rx="9" fill="${sInq.fill}" stroke="${sInq.stroke}" stroke-width="${sInq.sw}"/>
+          <rect x="291" y="138" width="102" height="18" rx="9" fill="${sInq.badgeBg}"/>
+          <text x="342" y="150.5" text-anchor="middle" font-size="10" font-weight="650" fill="${sInq.badgeTxt}">阶段 2 · 动态问诊</text>
+          <text x="385" y="176" text-anchor="middle" font-size="13.5" font-weight="700" class="mono" fill="${sInq.text}">inquiry-method.md</text>
+          <text x="385" y="198" text-anchor="middle" font-size="10.5" fill="${sInq.sub}">决策树选问 · 交互 · 十问歌查漏</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 diagnosis-method.md" data-action="it-select" data-kind="file" data-key="diagnosis">
+          <rect class="box" x="528" y="128" width="212" height="90" rx="9" fill="${sDiag.fill}" stroke="${sDiag.stroke}" stroke-width="${sDiag.sw}"/>
+          <rect x="540" y="138" width="102" height="18" rx="9" fill="${sDiag.badgeBg}"/>
+          <text x="591" y="150.5" text-anchor="middle" font-size="10" font-weight="650" fill="${sDiag.badgeTxt}">阶段 3 · 收束判断</text>
+          <text x="634" y="176" text-anchor="middle" font-size="13.5" font-weight="700" class="mono" fill="${sDiag.text}">diagnosis-method.md</text>
+          <text x="634" y="198" text-anchor="middle" font-size="10.5" fill="${sDiag.sub}">正反证据 · 查资料 · 辨证倾向</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 report-template.md" data-action="it-select" data-kind="file" data-key="report">
+          <rect class="box" x="777" y="128" width="212" height="90" rx="9" fill="${sRep.fill}" stroke="${sRep.stroke}" stroke-width="${sRep.sw}"/>
+          <rect x="789" y="138" width="102" height="18" rx="9" fill="${sRep.badgeBg}"/>
+          <text x="840" y="150.5" text-anchor="middle" font-size="10" font-weight="650" fill="${sRep.badgeTxt}">阶段 4 · 生成报告</text>
+          <text x="883" y="176" text-anchor="middle" font-size="13.5" font-weight="700" class="mono" fill="${sRep.text}">report-template.md</text>
+          <text x="883" y="198" text-anchor="middle" font-size="10.5" fill="${sRep.sub}">7 模块规范模板 · 不重新推断</text>
+        </g>
+
+        <!-- LAYER 3 NODES: Shared Domain References -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 tcm-methodology.md" data-action="it-select" data-kind="file" data-key="tcm">
+          <rect class="box" x="242" y="316" width="340" height="84" rx="9" fill="${sTcm.fill}" stroke="${sTcm.stroke}" stroke-width="${sTcm.sw}"/>
+          <text x="412" y="346" text-anchor="middle" font-size="13.5" font-weight="700" class="mono" fill="${sTcm.text}">tcm-methodology.md</text>
+          <text x="412" y="366" text-anchor="middle" font-size="11" fill="${sTcm.sub}">边问边辨 · 四诊采集边界 · #coverage 十问歌</text>
+          <text x="412" y="384" text-anchor="middle" font-size="10.5" fill="${sTcm.sub}">鉴别性提问 · 证据与反证（共享专业方法）</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 sources.md" data-action="it-select" data-kind="file" data-key="sources">
+          <rect class="box" x="622" y="316" width="367" height="84" rx="9" fill="${sSrc.fill}" stroke="${sSrc.stroke}" stroke-width="${sSrc.sw}"/>
+          <text x="805" y="346" text-anchor="middle" font-size="13.5" font-weight="700" class="mono" fill="${sSrc.text}">sources.md</text>
+          <text x="805" y="366" text-anchor="middle" font-size="11" fill="${sSrc.sub}">#teaching · #ten · #cases · #report-sources · #safety</text>
+          <text x="805" y="384" text-anchor="middle" font-size="10.5" fill="${sSrc.sub}">专业资料与规范索引（非原始资料本体）</text>
+        </g>
+
+        <!-- LAYER 4 NODE: Global Safety Constraint -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 safety-and-limits.md" data-action="it-select" data-kind="file" data-key="safety">
+          <rect class="box" x="30" y="440" width="959" height="68" rx="9" fill="${sSafeSel ? "#9F2D20" : "#FCF2F0"}" stroke="#9F2D20" stroke-width="${sSafeSel ? 2.1 : 1.35}" stroke-dasharray="${sSafeSel ? "" : "6 4"}"/>
+          <text x="52" y="468" font-size="13.5" font-weight="700" class="mono" fill="${sSafeSel ? "#FFFFFF" : "#9F2D20"}">safety-and-limits.md</text>
+          <text x="234" y="468" font-size="12.5" font-weight="650" fill="${sSafeSel ? "#FFFFFF" : "#9F2D20"}">· 安全与能力边界（贯穿四阶段全过程，优先于常规问诊流程）</text>
+          <text x="52" y="491" font-size="11" fill="${sSafeSel ? "rgba(255,255,255,0.88)" : "#7F2319"}">急危重立即中断且不生成常规报告 · 不确诊不开方 · 既往病历/处方不作临床解读 · 舌照不自动判读 · 最小隐私授权</text>
+          <rect x="880" y="458" width="92" height="24" rx="12" fill="${sSafeSel ? "rgba(255,255,255,0.18)" : "#F8DFDA"}"/>
+          <text x="926" y="474" text-anchor="middle" font-size="10.5" font-weight="650" fill="${sSafeSel ? "#FFFFFF" : "#9F2D20"}">全局优先约束</text>
+        </g>
+      </svg>
+    `;
+  }
+
+  function renderInquireTreeFlowSvg() {
+    const sel = (k) => state.itFocus && state.itFocus.kind === "flow" && state.itFocus.key === k;
+    const nbox = (k, baseFill = "#FFFFFF", baseStroke = "#C2CCBA") => {
+      if (sel(k)) return { fill: "#1C4B39", stroke: "#1C4B39", text: "#FFFFFF", sub: "rgba(255,255,255,0.84)", ey: "rgba(255,255,255,0.78)", sw: 2.1 };
+      return { fill: baseFill, stroke: baseStroke, text: "#141C18", sub: "#67766E", ey: "#2A6A51", sw: 1.25 };
+    };
+    const sStart = nbox("start", "#F1F7F4", "#2A6A51");
+    const sInq = nbox("inquiry");
+    const sDiag = nbox("diagnosis");
+    const sGate = nbox("gate", "#FBFBF7", "#B8C4B2");
+    const sRep = nbox("report", "#F1F7F4", "#2A6A51");
+    const sSafeSel = sel("safety_rail");
+
+    return `
+      <svg class="svg-diagram" viewBox="0 0 1020 468" role="img" aria-label="图二：Inquire Tree 完整执行流程图">
+        <defs>
+          <marker id="itf-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#2A6A51"/></marker>
+          <marker id="itf-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#B45309"/></marker>
+          <marker id="itf-safe" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#9F2D20"/></marker>
+        </defs>
+
+        <!-- Top Loop over Stage 2: Multi-turn Adaptive Inquiry -->
+        <path class="svg-edge" d="M 414 86 L 414 42 L 278 42 L 278 84" fill="none" stroke="#2A6A51" stroke-width="1.45" stroke-dasharray="4 3" marker-end="url(#itf-pine)"/>
+        <path class="flow-alive" d="M 414 86 L 414 42 L 278 42 L 278 84" fill="none" stroke="#2A6A51" stroke-width="1.6" stroke-linecap="round" opacity="0.5"/>
+        <rect x="230" y="30" width="232" height="24" rx="12" fill="#E9F2ED" stroke="#2A6A51" stroke-width="1"/>
+        <text x="346" y="46" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1C4B39">↺ 仍有重要且可取得缺口 · 一次一问追问</text>
+
+        <!-- Top Reference Support Chip over Stage 3 -->
+        <rect x="526" y="25" width="242" height="34" rx="8" fill="#FBFBF7" stroke="#2A6A51" stroke-width="1.15" stroke-dasharray="4 3"/>
+        <text x="647" y="46" text-anchor="middle" font-size="11" font-weight="600" fill="#1C4B39">查阅专业资料：tcm-methodology + sources</text>
+        <path class="svg-edge" d="M 647 59 L 647 84" fill="none" stroke="#2A6A51" stroke-width="1.35" stroke-dasharray="3 3" marker-end="url(#itf-pine)"/>
+
+        <!-- Main Spine Edges -->
+        <line class="svg-edge" x1="192" y1="135" x2="228" y2="135" stroke="#1C4B39" stroke-width="1.65" marker-end="url(#itf-pine)"/>
+        <path class="flow-alive" d="M 192 135 L 228 135" fill="none" stroke="#1C4B39" stroke-width="1.7" stroke-linecap="round" opacity="0.55"/>
+
+        <line class="svg-edge" x1="462" y1="135" x2="524" y2="135" stroke="#1C4B39" stroke-width="1.65" marker-end="url(#itf-pine)"/>
+        <path class="flow-alive" d="M 462 135 L 524 135" fill="none" stroke="#1C4B39" stroke-width="1.7" stroke-linecap="round" opacity="0.55"/>
+        <text x="493" y="124" text-anchor="middle" font-size="10" fill="#4A5951">收束 / 停问</text>
+
+        <!-- Stage 3 -> Sufficiency Decision Diamond -->
+        <line class="svg-edge" x1="647" y1="184" x2="647" y2="218" stroke="#1C4B39" stroke-width="1.6" marker-end="url(#itf-pine)"/>
+        <path class="flow-alive" d="M 647 184 L 647 218" fill="none" stroke="#1C4B39" stroke-width="1.7" stroke-linecap="round" opacity="0.55"/>
+
+        <!-- Return Loop: Insufficient -> Back to Dynamic Inquiry -->
+        <path class="svg-edge" d="M 555 270 L 346 270 L 346 186" fill="none" stroke="#B45309" stroke-width="1.65" stroke-dasharray="5 3.5" marker-end="url(#itf-warn)"/>
+        <path class="flow-alive" d="M 555 270 L 346 270 L 346 186" fill="none" stroke="#B45309" stroke-width="1.8" stroke-linecap="round" opacity="0.6"/>
+        <rect x="360" y="258" width="180" height="24" rx="12" fill="#FDF5E9" stroke="#B45309" stroke-width="1"/>
+        <text x="450" y="274" text-anchor="middle" font-size="10.5" font-weight="600" fill="#B45309">↺ 缺口可补问 · 返回补问重算</text>
+
+        <!-- Proceed Path: Sufficient / Limited Convergence -> Generate Report -->
+        <path class="svg-edge" d="M 739 270 L 907 270 L 907 178" fill="none" stroke="#1C4B39" stroke-width="1.65" marker-end="url(#itf-pine)"/>
+        <path class="flow-alive" d="M 739 270 L 907 270 L 907 178" fill="none" stroke="#1C4B39" stroke-width="1.7" stroke-linecap="round" opacity="0.55"/>
+        <text x="823" y="260" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1C4B39">正常/有限收束 · 交付 7 项</text>
+
+        <!-- Left Convergence Modes Note -->
+        <rect x="20" y="238" width="296" height="64" rx="8" fill="#F7F7F2" stroke="#CFD7C8" stroke-width="1" stroke-dasharray="4 3"/>
+        <text x="36" y="261" font-size="11.5" font-weight="650" fill="#1E2B24">收束策略（不设硬轮次或置信度阈值）</text>
+        <text x="36" y="281" font-size="10.5" fill="#4A5951">正常收束 / 有限收束（保留缺口）/ 用户主动停问</text>
+        <text x="36" y="295" font-size="10" fill="#718078">三档倾向：相对明确 · 依据有限 · 暂不能形成可靠倾向</text>
+
+        <!-- Global Safety Upward Guard Ticks -->
+        <line x1="106" y1="372" x2="106" y2="348" stroke="#9F2D20" stroke-width="1.3" stroke-dasharray="3 3" marker-end="url(#itf-safe)"/>
+        <line x1="346" y1="372" x2="346" y2="348" stroke="#9F2D20" stroke-width="1.3" stroke-dasharray="3 3" marker-end="url(#itf-safe)"/>
+        <line x1="647" y1="372" x2="647" y2="348" stroke="#9F2D20" stroke-width="1.3" stroke-dasharray="3 3" marker-end="url(#itf-safe)"/>
+        <text x="226" y="362" text-anchor="middle" font-size="10" font-weight="600" fill="#9F2D20">↑ 每轮监控新增风险线索 · 贯穿全过程</text>
+
+        <!-- Safety Rail -> Emergency Interrupt Arrow -->
+        <line class="svg-edge" x1="734" y1="408" x2="774" y2="408" stroke="#9F2D20" stroke-width="1.65" stroke-dasharray="5 3" marker-end="url(#itf-safe)"/>
+        <text x="754" y="399" text-anchor="middle" font-size="10" font-weight="650" fill="#9F2D20">命中</text>
+
+        <!-- STAGE 1: Start -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看阶段 1：开始问诊" data-action="it-select" data-kind="flow" data-key="start">
+          <rect class="box" x="20" y="94" width="172" height="82" rx="9" fill="${sStart.fill}" stroke="${sStart.stroke}" stroke-width="${sStart.sw}"/>
+          <text x="106" y="113" text-anchor="middle" class="mono" font-size="10" font-weight="650" fill="${sStart.ey}">STAGE 01</text>
+          <text x="106" y="135" text-anchor="middle" font-size="14" font-weight="700" fill="${sStart.text}">开始问诊</text>
+          <text x="106" y="153" text-anchor="middle" font-size="10.5" fill="${sStart.sub}">显式触发 · 先读安全边界</text>
+          <text x="106" y="168" text-anchor="middle" font-size="10.5" fill="${sStart.sub}">引导后直入动态问诊</text>
+        </g>
+
+        <!-- STAGE 2: Dynamic Inquiry -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看阶段 2：动态问诊" data-action="it-select" data-kind="flow" data-key="inquiry">
+          <rect class="box" x="230" y="86" width="232" height="98" rx="9" fill="${sInq.fill}" stroke="${sInq.stroke}" stroke-width="${sInq.sw}"/>
+          <text x="346" y="106" text-anchor="middle" class="mono" font-size="10" font-weight="650" fill="${sInq.ey}">STAGE 02 · inquiry-method</text>
+          <text x="346" y="128" text-anchor="middle" font-size="14" font-weight="700" fill="${sInq.text}">动态问诊（采集与选问）</text>
+          <text x="346" y="149" text-anchor="middle" font-size="10.5" fill="${sInq.sub}">必读 tcm-methodology · 决策树选问</text>
+          <text x="346" y="167" text-anchor="middle" font-size="10.5" fill="${sInq.sub}">快选/自述 · 核实矛盾 · 十问歌查漏</text>
+        </g>
+
+        <!-- STAGE 3: Convergence & Analysis -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看阶段 3：收束判断" data-action="it-select" data-kind="flow" data-key="diagnosis">
+          <rect class="box" x="526" y="86" width="242" height="98" rx="9" fill="${sDiag.fill}" stroke="${sDiag.stroke}" stroke-width="${sDiag.sw}"/>
+          <text x="647" y="106" text-anchor="middle" class="mono" font-size="10" font-weight="650" fill="${sDiag.ey}">STAGE 03 · diagnosis-method</text>
+          <text x="647" y="128" text-anchor="middle" font-size="14" font-weight="700" fill="${sDiag.text}">收束判断（分析与倾向）</text>
+          <text x="647" y="149" text-anchor="middle" font-size="10.5" fill="${sDiag.sub}">整合全量信息 · 分析支持与反向证据</text>
+          <text x="647" y="167" text-anchor="middle" font-size="10.5" fill="${sDiag.sub}">查阅专业资料 · 形成辨证倾向（非确诊）</text>
+        </g>
+
+        <!-- DECISION DIAMOND: Sufficient for Tendency? -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看判断：信息是否足以形成辨证倾向？" data-action="it-select" data-kind="flow" data-key="gate">
+          <polygon class="box" points="647,220 739,270 647,320 555,270" fill="${sGate.fill}" stroke="${sGate.stroke}" stroke-width="${sGate.sw}"/>
+          <text x="647" y="266" text-anchor="middle" font-size="12" font-weight="700" fill="${sGate.text}">信息是否足以</text>
+          <text x="647" y="283" text-anchor="middle" font-size="12" font-weight="700" fill="${sGate.text}">形成辨证倾向？</text>
+        </g>
+
+        <!-- STAGE 4: Generate Report -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看阶段 4：生成问诊报告" data-action="it-select" data-kind="flow" data-key="report">
+          <rect class="box" x="814" y="94" width="186" height="82" rx="9" fill="${sRep.fill}" stroke="${sRep.stroke}" stroke-width="${sRep.sw}"/>
+          <text x="907" y="113" text-anchor="middle" class="mono" font-size="10" font-weight="650" fill="${sRep.ey}">STAGE 04</text>
+          <text x="907" y="135" text-anchor="middle" font-size="14" font-weight="700" fill="${sRep.text}">生成问诊报告</text>
+          <text x="907" y="153" text-anchor="middle" font-size="10.5" fill="${sRep.sub}">7 模块模板 · 保留来源/缺口</text>
+          <text x="907" y="168" text-anchor="middle" font-size="10.5" fill="${sRep.sub}">沿用阶段 3 倾向 · 不重推断</text>
+        </g>
+
+        <!-- BOTTOM GLOBAL SAFETY RAIL & EMERGENCY EXIT -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看全局安全约束与紧急中断" data-action="it-select" data-kind="flow" data-key="safety_rail">
+          <rect class="box" x="20" y="372" width="714" height="72" rx="9" fill="${sSafeSel ? "#9F2D20" : "#FCF2F0"}" stroke="#9F2D20" stroke-width="${sSafeSel ? 2.1 : 1.35}" stroke-dasharray="${sSafeSel ? "" : "6 4"}"/>
+          <text x="42" y="401" font-size="13" font-weight="700" fill="${sSafeSel ? "#FFFFFF" : "#9F2D20"}">safety-and-limits.md · 安全与能力边界（贯穿全过程，优先于常规流程）</text>
+          <text x="42" y="424" font-size="11" fill="${sSafeSel ? "rgba(255,255,255,0.88)" : "#7F2319"}">每轮关注新增风险 · 不确诊不开方 · 既往病历/处方不临床解读 · 舌照不自动判读 · 最小隐私授权</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看紧急中断出口" data-action="it-select" data-kind="flow" data-key="safety_rail">
+          <rect class="box" x="776" y="372" width="224" height="72" rx="9" fill="${sSafeSel ? "#9F2D20" : "#FCF2F0"}" stroke="#9F2D20" stroke-width="${sSafeSel ? 2.1 : 1.5}" stroke-dasharray="${sSafeSel ? "" : "5 3"}"/>
+          <text x="888" y="397" text-anchor="middle" font-size="13" font-weight="700" fill="${sSafeSel ? "#FFFFFF" : "#9F2D20"}">立即中断常规流程</text>
+          <text x="888" y="416" text-anchor="middle" font-size="10.5" fill="${sSafeSel ? "rgba(255,255,255,0.88)" : "#7F2319"}">疑似急危重 / 恶化 → 急诊急救</text>
+          <text x="888" y="433" text-anchor="middle" font-size="10" fill="${sSafeSel ? "rgba(255,255,255,0.84)" : "#9F2D20"}">停止追问 · 不生成常规报告</text>
+        </g>
+      </svg>
+    `;
+  }
+
+  function renderInquireTreeMobileDep() {
+    return `
+      <button type="button" class="m-flow-card lit" data-action="it-select" data-kind="file" data-key="skill">
+        <div class="mono" style="font-size:10px;color:var(--accent-pine);">LAYER 01 · 总入口</div>
+        <strong>SKILL.md</strong>
+        <div style="font-size:12px;color:var(--ink-secondary);margin-top:2px;">显式触发边界与四阶段路由总表</div>
+      </button>
+      <div class="m-arrow">↓ 依次路由至四阶段执行文件</div>
+      <div class="m-branch-pair">
+        <button type="button" class="m-flow-card" data-action="it-select" data-kind="file" data-key="interaction"><strong>1. interaction.md</strong><div style="font-size:11.5px;color:var(--ink-secondary);">前置读安全边界 · 开场直入</div></button>
+        <button type="button" class="m-flow-card" data-action="it-select" data-kind="file" data-key="inquiry"><strong>2. inquiry-method.md</strong><div style="font-size:11.5px;color:var(--ink-secondary);">决策树选问 · 必读方法与查漏</div></button>
+      </div>
+      <div class="m-branch-pair">
+        <button type="button" class="m-flow-card warn" data-action="it-select" data-kind="file" data-key="diagnosis"><strong>3. diagnosis-method.md</strong><div style="font-size:11.5px;">综合分析与倾向 · ↺ 缺口返回阶段 2</div></button>
+        <button type="button" class="m-flow-card" data-action="it-select" data-kind="file" data-key="report"><strong>4. report-template.md</strong><div style="font-size:11.5px;color:var(--ink-secondary);">7 模块模板 · 引用 #report-sources</div></button>
+      </div>
+      <div class="m-arrow">↓ 共享专业依据与锚点索引</div>
+      <div class="m-branch-pair">
+        <button type="button" class="m-flow-card gate" data-action="it-select" data-kind="file" data-key="tcm"><strong>tcm-methodology.md</strong><div style="font-size:11.5px;color:var(--ink-secondary);">边问边辨 · 四诊边界 · 十问歌</div></button>
+        <button type="button" class="m-flow-card gate" data-action="it-select" data-kind="file" data-key="sources"><strong>sources.md</strong><div style="font-size:11.5px;color:var(--ink-secondary);">教材/十问/医案/国标/安全索引</div></button>
+      </div>
+      <button type="button" class="m-flow-card exit" data-action="it-select" data-kind="file" data-key="safety">
+        <strong>safety-and-limits.md（全局约束）</strong>
+        <div style="font-size:12px;margin-top:2px;">开场前置必读 · 贯穿四阶段 · 急危重立即中断且不生报告 · 参考 #safety</div>
+      </button>
+    `;
+  }
+
+  function renderInquireTreeMobileFlow() {
+    return `
+      <button type="button" class="m-flow-card lit" data-action="it-select" data-kind="flow" data-key="start"><strong>01 · 开始问诊</strong><div style="font-size:12px;color:var(--ink-secondary);">显式触发 → 先读安全边界 → 开场引导后直入下阶段</div></button>
+      <div class="m-arrow">↓</div>
+      <button type="button" class="m-flow-card" data-action="it-select" data-kind="flow" data-key="inquiry"><strong>02 · 动态问诊（inquiry-method）</strong><div style="font-size:12px;color:var(--ink-secondary);">必读 tcm-methodology · 一次一问快选/自述 · ↺ 有缺口继续追问 · 收束前十问歌查漏</div></button>
+      <div class="m-arrow">↓ 正常收束 / 有限收束 / 用户停问</div>
+      <button type="button" class="m-flow-card" data-action="it-select" data-kind="flow" data-key="diagnosis"><strong>03 · 收束判断（diagnosis-method）</strong><div style="font-size:12px;color:var(--ink-secondary);">整合全量信息 · 分析正反证据 · 查阅 sources 原始资料 · 形成 3 档辨证倾向</div></button>
+      <div class="m-arrow">↓</div>
+      <button type="button" class="m-flow-card warn" data-action="it-select" data-kind="flow" data-key="gate"><strong>◆ 信息是否足以形成辨证倾向？</strong><div style="font-size:12px;margin-top:2px;">↺ 不足且可补问 → 返回阶段 02 补充后重新完整判断</div></button>
+      <div class="m-arrow">↓ 正常 / 有限收束（交付 7 项分析依据）</div>
+      <button type="button" class="m-flow-card lit" data-action="it-select" data-kind="flow" data-key="report"><strong>04 · 生成问诊报告（report-template）</strong><div style="font-size:12px;color:var(--ink-secondary);">7 模块模板 · 保留来源/矛盾/缺失 · 沿用阶段 03 倾向不重推断</div></button>
+      <button type="button" class="m-flow-card exit" data-action="it-select" data-kind="flow" data-key="safety_rail"><strong>全局安全约束 · 急危重立即中断</strong><div style="font-size:12px;margin-top:2px;">贯穿全部阶段 · 疑似急危重或迅速恶化时立即引导急诊急救，停止追问且不生成常规报告</div></button>
+    `;
+  }
+
+  function renderInquireTreeSection() {
+    const it = DATA.inquireTree;
+    if (!it) return "";
+    const showDep = state.itTab === "all" || state.itTab === "deps";
+    const showFlow = state.itTab === "all" || state.itTab === "flow";
+    const depFocus = state.itFocus && state.itFocus.kind === "file" ? renderInquireTreeFocusStrip("file", state.itFocus.key) : "";
+    const flowFocus = state.itFocus && state.itFocus.kind === "flow" ? renderInquireTreeFocusStrip("flow", state.itFocus.key) : "";
+
+    return `
+      <section id="inquire-tree-arch" class="it-section" aria-labelledby="inquire-tree-title">
+        <div class="it-head">
+          <div>
+            <div class="eyebrow">
+              <span>SKILL ARCHITECTURE / INQUIRE TREE</span>
+              <span class="status-chip">源码同步 · 8 文件 · 4 阶段</span>
+            </div>
+            <h2 id="inquire-tree-title" class="it-title">${esc(it.title)}</h2>
+            <p class="stage-sub">${esc(it.subtitle)}</p>
+          </div>
+          <div class="seg-bar" role="group" aria-label="Inquire Tree 视图切换">
+            <button type="button" class="seg-btn ${state.itTab === "all" ? "active" : ""}" data-action="it-tab" data-key="all">双图并览</button>
+            <button type="button" class="seg-btn ${state.itTab === "deps" ? "active" : ""}" data-action="it-tab" data-key="deps">图一 · 文件依赖</button>
+            <button type="button" class="seg-btn ${state.itTab === "flow" ? "active" : ""}" data-action="it-tab" data-key="flow">图二 · 执行流程</button>
+          </div>
+        </div>
+
+        ${showDep ? `
+          <div class="plate it-plate">
+            <div class="plate-toolbar">
+              <div class="it-card-head">
+                <span class="mono it-fig-tag">FIG 01</span>
+                <strong>文件依赖关系图 · 八文件四层职责与显式引用</strong>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--ink-muted);">点击任意文件节点查看真实源码职责与引用路径</span>
+            </div>
+            <div class="svg-canvas-wrap desktop-svg-only">${renderInquireTreeDepSvg()}</div>
+            <div class="mobile-flow-stack">${renderInquireTreeMobileDep()}</div>
+            ${depFocus}
+            <div class="legend-bar mono">
+              <span>实线箭头=直接路由 / 必读依赖 &nbsp;&nbsp; 虚线=按需查阅 / 规范参考 &nbsp;&nbsp; ↺ 橙虚线=缺口返回补问 &nbsp;&nbsp; ╍ 红虚线=全局安全边界</span>
+              <span>inquire-tree / SKILL.md + references/*.md</span>
+            </div>
+          </div>
+        ` : ""}
+
+        ${showFlow ? `
+          <div class="plate it-plate">
+            <div class="plate-toolbar">
+              <div class="it-card-head">
+                <span class="mono it-fig-tag">FIG 02</span>
+                <strong>完整执行流程图 · 四阶段闭环与全局安全中断</strong>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--ink-muted);">点击任意阶段或判断节点查看执行规则</span>
+            </div>
+            <div class="svg-canvas-wrap desktop-svg-only">${renderInquireTreeFlowSvg()}</div>
+            <div class="mobile-flow-stack">${renderInquireTreeMobileFlow()}</div>
+            ${flowFocus}
+            <div class="legend-bar mono">
+              <span>↺ 松柏虚线=阶段内多轮追问 &nbsp;&nbsp; ↺ 橙虚线=收束缺口返回动态问诊重算 &nbsp;&nbsp; ╍ 红虚线=安全优先中断（不生成常规报告）</span>
+              <span>开始问诊 → 动态问诊 → 收束判断 → 生成报告</span>
+            </div>
+          </div>
+        ` : ""}
+      </section>
     `;
   }
 
@@ -2197,6 +2628,17 @@
         run: () => navigate("research", k, false)
       });
     });
+    if (DATA.inquireTree) {
+      list.push({
+        group: "课题任务与运行推演", code: "Skill", title: DATA.inquireTree.title,
+        snippet: "8 文件依赖关系图与四阶段执行流程图（开始问诊 → 动态问诊 → 收束判断 → 生成报告）",
+        dest: "架构 · 01 ›",
+        run: () => {
+          navigate("architecture", { mech: "routing", caseId: null }, false);
+          setTimeout(() => document.getElementById("inquire-tree-arch")?.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
+        }
+      });
+    }
     return list;
   })();
 
@@ -2598,11 +3040,23 @@
     } else if (act === "go-dec") {
       navigate("decisions", el.dataset.key, false);
     } else if (act === "arch-mech") {
-      state.archMech = el.dataset.key; state.archCase = null; state.archStep = 0; state.focusEntity = null;
+      state.archMech = el.dataset.key; state.archCase = null; state.archStep = 0; state.focusEntity = null; state.itFocus = null;
       renderAll(true, false);
     } else if (act === "arch-case") {
       state.archCase = el.dataset.key || null; state.archStep = 0; state.focusEntity = null;
       renderAll(true, false);
+    } else if (act === "it-tab") {
+      state.itTab = el.dataset.key || "all";
+      renderAll(false, false);
+    } else if (act === "it-select") {
+      const kind = el.dataset.kind;
+      const key = el.dataset.key;
+      if (state.itFocus && state.itFocus.kind === kind && state.itFocus.key === key) state.itFocus = null;
+      else state.itFocus = { kind, key };
+      renderAll(false, false);
+    } else if (act === "it-clear") {
+      state.itFocus = null;
+      renderAll(false, false);
     } else if (act === "arch-step") {
       state.archStep = Number(el.dataset.idx);
       renderAll(false, false);
@@ -2715,6 +3169,12 @@
         renderInspector(false);
         if (lastFocusBeforeInspector && document.contains(lastFocusBeforeInspector)) lastFocusBeforeInspector.focus();
         lastFocusBeforeInspector = null;
+        return;
+      }
+      if (state.itFocus) {
+        e.preventDefault();
+        state.itFocus = null;
+        renderAll(false, false);
         return;
       }
       if (state.focusEntity) {

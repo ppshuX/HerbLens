@@ -1091,6 +1091,135 @@ input:focus-visible,
   line-height: 1.55;
 }
 
+/* ================= Region 3B: Inquire Tree Skill Architecture Section ================= */
+.it-section {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border-hairline);
+  scroll-margin-top: calc(var(--header-h) + 14px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.it-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.it-title {
+  margin: 4px 0 0;
+  font-size: 21px;
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  color: var(--ink-primary);
+}
+
+.it-plate {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.it-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink-primary);
+}
+
+.it-fig-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent-pine);
+}
+
+.it-detail-strip {
+  margin-top: 8px;
+  padding: 13px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--accent-stroke);
+  background: var(--accent-soft);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.it-detail-strip.warn {
+  border-color: rgba(180, 83, 9, 0.45);
+  background: var(--semantic-amber-soft);
+}
+
+.it-detail-strip.safety {
+  border-style: dashed;
+  border-color: rgba(159, 45, 32, 0.55);
+  background: var(--semantic-safety-soft);
+}
+
+.it-detail-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.it-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ink-primary);
+}
+
+.it-layer-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--accent-pine);
+}
+
+.it-detail-strip.safety .it-layer-pill {
+  color: var(--semantic-safety);
+  border-color: rgba(159, 45, 32, 0.35);
+}
+
+.it-detail-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+
+.it-dep-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.it-dep-pill {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
 /* ================= Region 4: Git Trunk + QOC Design Space (Embedded 70:30 Split) ================= */
 .git-trunk-panel {
   background: var(--bg-surface);
@@ -1583,6 +1712,12 @@ input:focus-visible,
   }
   .stage-title {
     font-size: 19px;
+  }
+  .it-section {
+    scroll-margin-top: calc(var(--header-h) + 54px);
+  }
+  .it-title {
+    font-size: 18px;
   }
   .stage-sub {
     font-size: 13px;

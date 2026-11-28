@@ -566,5 +566,95 @@ window.ATLAS_DATA = {
       ],
       source: "rq2"
     }
+  },
+
+  /* =========================================================================
+     INQUIRE TREE · SOURCE-VERIFIED SKILL ARCHITECTURE (8 FILES + 4 STAGES)
+     ========================================================================= */
+  inquireTree: {
+    title: "Inquire Tree · 中医问诊系统架构",
+    subtitle: "基于 inquire-tree 真实源码（SKILL.md + 7 份 references/*.md）梳理的文件依赖关系与四阶段执行控制流；点击任意文件或执行节点可原位查看源码职责与显式引用。",
+    files: {
+      skill: {
+        id: "skill", path: "SKILL.md", title: "SKILL.md", layer: "总入口",
+        role: "触发边界与四阶段路由总表",
+        summary: "仅在收到明确中医问诊请求时触发，负责按阶段路由至 4 份执行文件（引导开始 → 动态问诊 → 收束判断 → 生成问诊报告）。",
+        deps: ["路由至：interaction.md / inquiry-method.md / diagnosis-method.md / report-template.md"]
+      },
+      interaction: {
+        id: "interaction", path: "references/interaction.md", title: "interaction.md", layer: "阶段 1 · 执行文件",
+        role: "问诊开场与前置安全加载",
+        summary: "前置要求先阅读并遵守 safety-and-limits.md；随后自然承接主诉、说明问诊流程与最终报告、告知快选或自由描述方式，完成后直接进入下一阶段，无需等待用户确认。",
+        deps: ["前置必读：safety-and-limits.md", "衔接下一阶段：inquiry-method.md"]
+      },
+      inquiry: {
+        id: "inquiry", path: "references/inquiry-method.md", title: "inquiry-method.md", layer: "阶段 2 · 执行文件",
+        role: "动态决策树选问、交互与收束查漏",
+        summary: "以主诉与问诊目标为根节点组织动态决策树，按前置依赖与回答价值默认一次一问（中立快选或开放自述），动态更新分支、区分否认/未知/矛盾，收束前必须执行十问歌覆盖复核（#coverage），不设固定轮数或置信度阈值。",
+        deps: ["必读并查漏：tcm-methodology.md（含 #coverage）", "按需深查：sources.md", "收束流向：diagnosis-method.md（并承接其缺口返回）"]
+      },
+      diagnosis: {
+        id: "diagnosis", path: "references/diagnosis-method.md", title: "diagnosis-method.md", layer: "阶段 3 · 执行文件",
+        role: "全量整合、专业查证与辨证倾向判断",
+        summary: "回顾完整问诊信息，分析可能证候方向及支持/反向证据，通过 sources.md 实际查阅专业原始资料；发现重要且可补问的缺口时返回动态问诊重算，否则形成 3 档辨证倾向（不表述为临床确诊）并向报告阶段交付 7 项分析依据。",
+        deps: ["参照辨证原则：tcm-methodology.md", "定位原始资料：sources.md", "缺口返回：inquiry-method.md", "交付 7 项结果：report-template.md"]
+      },
+      report: {
+        id: "report", path: "references/report-template.md", title: "report-template.md", layer: "阶段 4 · 执行文件",
+        role: "7 模块中医问诊报告规范模板",
+        summary: "按主诉、现病史、问诊要录、相关病史、四诊采集情况、问诊小结与中医辨证倾向分析 7 大模块生成报告；保留时间/来源/矛盾/缺失，模拟体验须标注，直接沿用阶段 3 判断结果而不重新推断。",
+        deps: ["消费 7 项结果：diagnosis-method.md", "规范参考：sources.md#report-sources"]
+      },
+      tcm: {
+        id: "tcm", path: "references/tcm-methodology.md", title: "tcm-methodology.md", layer: "共享专业依据",
+        role: "中医专业问诊方法与十问歌框架",
+        summary: "提供边问边辨、线上四诊采集边界（仅问诊、不凭文字推测舌脉）、#coverage 十问歌动态查漏框架、鉴别性提问与证据/反证原则，由动态问诊与收束判断两阶段共同引用。",
+        deps: ["被引用自：inquiry-method.md / diagnosis-method.md", "指向索引：sources.md（#teaching / #ten / #cases）"]
+      },
+      sources: {
+        id: "sources", path: "references/sources.md", title: "sources.md", layer: "共享专业依据",
+        role: "外部专业资料与规范锚点索引",
+        summary: "作为资料索引（而非原始资料本体），按锚点组织教材讲义（#teaching）、十问歌古籍（#ten）、医案（#cases）、国标与病历规范（#report-sources）、法规与急救指引（#safety）、工程方法及项目研究依据（#review）。",
+        deps: ["被引用自：inquiry-method / diagnosis-method / report-template / tcm-methodology / safety-and-limits"]
+      },
+      safety: {
+        id: "safety", path: "references/safety-and-limits.md", title: "safety-and-limits.md", layer: "全局约束",
+        role: "全过程优先的医疗安全与能力边界",
+        summary: "贯穿四阶段全过程且优先于常规流程：出现疑似急危重或迅速恶化时立即中断问诊并引导急诊急救（不续问、不生报告）；明确不确诊不开方、已有病历/检查/处方不作临床解读、舌象附件不自动临床判读、遵循隐私最小化与授权边界。",
+        deps: ["前置加载：interaction.md", "全局约束：贯穿全部四阶段", "安全依据：sources.md#safety"]
+      }
+    },
+    flowNodes: {
+      start: {
+        id: "start", title: "01 · 开始问诊（SKILL.md → interaction.md）", layer: "执行阶段 1",
+        summary: "仅在明确要求问诊时触发；前置加载 safety-and-limits.md，自然承接主诉并告知流程、报告交付与快选/自述方式，随后直接进入动态问诊，无需等待用户确认。",
+        deps: ["入口路由：SKILL.md", "执行文件：interaction.md", "前置约束：safety-and-limits.md"]
+      },
+      inquiry: {
+        id: "inquiry", title: "02 · 动态问诊（inquiry-method.md）", layer: "执行阶段 2",
+        summary: "开始前必读 tcm-methodology.md；以主诉为根构建动态决策树，默认一次一问，结合快选与自由描述持续更新分支、核实矛盾、必要时查 sources.md，收束前必做十问歌 #coverage 查漏。",
+        deps: ["循环条件：存在重要且可取得缺口 → 继续追问", "进入下阶段：正常收束 / 有限收束 / 用户要求停止"]
+      },
+      diagnosis: {
+        id: "diagnosis", title: "03 · 收束判断（diagnosis-method.md）", layer: "执行阶段 3",
+        summary: "不再常规采集，而是回顾全部问答，分析证候方向与支持/反向证据，并通过 sources.md 查阅专业原始资料对照核验，判断信息是否足以形成辨证倾向。",
+        deps: ["参照：tcm-methodology.md + sources.md", "产出：向报告阶段交付 7 项分析依据（3 档倾向，非临床确诊）"]
+      },
+      gate: {
+        id: "gate", title: "◆ 信息是否足以形成辨证倾向？", layer: "收束分叉与回环",
+        summary: "检查缺失信息是否会实质改变候选证候方向且可由用户进一步补充：若可补问则返回动态问诊补问后重新完整判断；若线上无法取得或矛盾难消则有限收束保留局限；若充分则正常收束。",
+        deps: ["不足且可补问 ↺ 返回动态问诊（inquiry-method.md）", "正常 / 有限收束 → 交付 7 项依据至 report-template.md"]
+      },
+      report: {
+        id: "report", title: "04 · 生成问诊报告（report-template.md）", layer: "执行阶段 4",
+        summary: "按 7 模块 Markdown 规范生成《中医问诊报告 · Inquire Tree》，如实标注时间、来源、明确否认、未问/未注意、未解矛盾及四诊采集局限，沿用阶段 3 辨证倾向且不重新推断。",
+        deps: ["输入：diagnosis-method.md 交付的 7 项依据", "规范参考：sources.md#report-sources"]
+      },
+      safety_rail: {
+        id: "safety_rail", title: "全局安全约束与紧急中断（safety-and-limits.md）", layer: "全局优先约束",
+        summary: "每轮关注新增风险线索，绝不因已有回答或记录忽略新风险；一旦识别疑似急危重、迅速恶化或紧急求助，立即中断常规问诊，引导联系当地急救或就近急诊，且不继续追问、不生成常规报告。",
+        deps: ["作用域：贯穿开始问诊 / 动态问诊 / 收束判断 / 生成报告全过程", "依据：sources.md#safety"]
+      }
+    }
   }
 };

@@ -15,6 +15,7 @@ HerbLens 是本科毕业设计《基于LLM的中医智能问诊系统的设计�
 ## 项目入口
 
 - [在线访问 HerbLens Atlas · 认知图鉴](https://ppshux.github.io/HerbLens/) · 桌面端优先，下载仓库后也可打开[本地入口](docs/index.html)
+- [问诊之树 · inquire-tree 第一版](skills/inquire-tree/SKILL.md) · [在图鉴中查看文件依赖与问诊流程](https://ppshux.github.io/HerbLens/#architecture/routing)
 - [项目认知与设计决策基线 v0.2](docs/concept-baseline.md)
 - [图鉴设计规范与维护依据](docs/atlas-design-spec.md)
 - [当前状态与下一步](STATUS.md)
