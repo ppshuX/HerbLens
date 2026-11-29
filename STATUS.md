@@ -30,4 +30,4 @@ M1.2 / M1.3 从[四类任务](docs/concept-baseline.md#requirements)各一张场
 
 - **共享知识体系 MVP（`feat/shared-knowledge-foundation`）**：已建立 Django 6 + SQLite 知识元数据模型、痞满 4 篇已核验 Markdown 知识及 `KnowledgeRetrievalService`（MVP 关键词检索后端），待独立审查合入。
 - **Pydantic AI Runtime 接入（`feat/pydantic-ai-runtime`）**：已引入 `pydantic-ai-slim[openai]==2.77.0` 替代原确定性占位 `consultation_pipeline.py`，实现真实 `inquire-tree` Markdown Skill 渐进加载、共享知识工具集、独立阶段 3 收束判断（`ConvergenceAssessment`）、阶段 4 七模块结构化报告（`ConsultationReport`）、`ProcessHistory` 非破坏性上下文裁剪、医疗安全硬门禁与 Django ASGI SSE 接口（`POST /api/chat/stream/`、`GET /api/sessions/<session_id>/`）。
-- **已验证与未完成边界**：24 项确定性自动化测试（`FunctionModel`）全部通过，并已完成一次 `deepseek-flash` 真实模型双病例分叉与急危重中断冒烟验证；Vue 3 对话前端、Hybrid RAG 后端及中医临床专家审核仍属后续待办，尚待独立 Code Review 后再决定合入。
+- **已验证与未完成边界**：26 项确定性自动化测试（`FunctionModel`）全部通过，并已完成一次 `deepseek-flash` 真实模型双病例分叉与急危重中断冒烟验证；Vue 3 对话前端、Hybrid RAG 后端及中医临床专家审核仍属后续待办，尚待独立 Code Review 后再决定合入。

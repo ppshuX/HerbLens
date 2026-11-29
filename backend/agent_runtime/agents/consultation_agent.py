@@ -44,7 +44,13 @@ def create_consultation_agent(model: Model) -> Agent[HerbLensDeps, str]:
         topics_text = ", ".join(skill.routing.local_topics) or "无"
         citations_text = "；".join(ctx.deps.citations_collected) or "暂无"
 
-        if ctx.deps.stage == ConsultationStage.OPENING:
+        if ctx.deps.concluding_this_turn:
+            stage_directive = (
+                "用户本轮已明确请求进入收束判断或生成问诊报告。\n"
+                "- 请先核实本轮是否含新的高风险信号；若无，请简明承接用户本轮补充信息并告知即将进入独立阶段 3 收束判断与报告整理。\n"
+                "- 不要在对话轮中手写完整问诊报告，也无需重复读取 report-template.md（后续独立阶段 3/4 将自动完成）。"
+            )
+        elif ctx.deps.stage == ConsultationStage.OPENING:
             stage_directive = (
                 "当前处于【阶段 1：开场】。\n"
                 "- 请通过 read_skill_reference 按需读取 interaction.md（以及开始动态选问前所需的 inquiry-method.md / tcm-methodology.md）。\n"

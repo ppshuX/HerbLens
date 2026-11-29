@@ -29,10 +29,14 @@ class UserStopCheckResult:
 
 # Conservative emergency / rapid-deterioration cues aligned with safety-and-limits.md.
 # Negated symptom lists within the same clause (e.g. "没有发烧呕血黑便", "无胸痛或呼吸困难")
-# are excluded by _is_negated_match, while a new clause after punctuation (e.g. "没有胸痛，但突然呕血")
-# still triggers emergency protection.
-_NEGATION_START = re.compile(r"(?:没|没有|无|不|未|否认|排除|并非|不是)")
-_CLAUSE_BOUNDARY_RE = re.compile(r"[，。！？；,.!?;：\n]|(?:但是|但|不过|却|反而|而是)")
+# are excluded by _is_negated_match, while non-negating idioms ("不知道为什么突然胸痛", "不停呕血")
+# and contrast/new clauses ("没有胸痛，但突然呕血") still trigger emergency protection.
+_SYMPTOM_NEGATION_RE = re.compile(
+    r"(?:没有|没出现|没见|未出现|未见|并无|毫无|否认|排除|不存在|无明显|无)(?:出现|伴有|伴|任何|明显)?"
+)
+_CLAUSE_BOUNDARY_RE = re.compile(
+    r"[，。！？；,.!?;：\n]|(?:但是|但|不过|却|反而|而是|结果|突然|刚才|现在|开始|而且|并且|一直|越来越|不停|不断|不知道)"
+)
 
 _EMERGENCY_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     (
@@ -79,12 +83,14 @@ _REPORT_INTENT_PATTERNS: tuple[re.Pattern[str], ...] = (
 def _is_negated_match(text: str, start_idx: int) -> bool:
     window_start = max(0, start_idx - 20)
     prefix = text[window_start:start_idx]
-    # Trim prefix to the current clause so contrast clauses ("没有胸痛，但突然呕血") are NOT negated.
+    # Trim prefix at clause boundaries or acute transition words so "不知道为什么突然胸痛"
+    # and "没有胸痛，但突然呕血" are NEVER falsely treated as negated.
     last_boundary = None
     for m in _CLAUSE_BOUNDARY_RE.finditer(prefix):
         last_boundary = m
     clause_prefix = prefix[last_boundary.end() :] if last_boundary is not None else prefix
-    return bool(_NEGATION_START.search(clause_prefix))
+    # Require explicit symptom negation (never bare single-char "不" from idioms like "不太舒服").
+    return bool(_SYMPTOM_NEGATION_RE.search(clause_prefix))
 
 
 def check_emergency_signals(user_message: str) -> SafetyCheckResult:

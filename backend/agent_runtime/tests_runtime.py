@@ -437,10 +437,15 @@ class UnitConfigSafetyAndHistoryTests(TestCase):
     def test_server_safety_rules_and_negation_precision(self) -> None:
         self.assertTrue(check_emergency_signals("突然剧烈胸痛伴大汗、呼吸困难").is_emergency)
         self.assertTrue(check_emergency_signals("刚才大量呕血并且眼前发黑冒冷汗").is_emergency)
+        # Adversarial non-negating idioms containing "不" MUST STILL trigger emergency!
+        self.assertTrue(check_emergency_signals("不知道为什么突然胸痛伴大汗").is_emergency)
+        self.assertTrue(check_emergency_signals("一直不停呕血怎么办").is_emergency)
+        self.assertTrue(check_emergency_signals("我不太舒服刚才呼吸困难").is_emergency)
+        self.assertTrue(check_emergency_signals("没有胸痛，但是刚才突然呕血").is_emergency)
+        # True symptom-list negations in the same clause MUST NOT false-trigger!
         self.assertFalse(check_emergency_signals("没有胸痛，也没有呼吸困难，就是饭后胃胀").is_emergency)
         self.assertFalse(check_emergency_signals("没有发烧呕血黑便，大便比平时酸臭").is_emergency)
         self.assertFalse(check_emergency_signals("否认呕血和黑便，近两周胃胀").is_emergency)
-        self.assertTrue(check_emergency_signals("没有胸痛，但是刚才突然呕血").is_emergency)
 
         stop_no_report = check_user_stop_intent("先到这里，停止问诊")
         self.assertTrue(stop_no_report.is_stop_request)
@@ -472,9 +477,33 @@ class UnitConfigSafetyAndHistoryTests(TestCase):
         self.assertEqual(len(str(orig_tool_part.content)), len(huge_skill_md))
 
     def test_error_sanitization_hides_internal_details(self) -> None:
+        from pydantic_ai.exceptions import ModelConnectionError, ToolRetryError
+        from pydantic_ai.messages import RetryPromptPart
+
         payload = sanitize_error_for_client(OutputTokenLimitExceeded("token limit exceeded sk-secret"))
         self.assertEqual(payload["code"], "token_limit_exceeded")
         self.assertNotIn("sk-secret", payload["message"])
+        self.assertEqual(
+            sanitize_error_for_client(ModelConnectionError(model_name="m", message="conn refused"))["code"],
+            "model_upstream_error",
+        )
+        self.assertEqual(
+            sanitize_error_for_client(ToolRetryError(RetryPromptPart(content="tool fail")))["code"],
+            "tool_execution_error",
+        )
+
+    def test_convergence_agent_does_not_mount_inquiry_lifecycle_tools(self) -> None:
+        from agent_runtime.agents import create_convergence_agent
+
+        agent = create_convergence_agent(FunctionModel(lambda _m, _i: ModelResponse(parts=[])))
+        tool_names: set[str] = set()
+        for ts in agent._user_toolsets:
+            if hasattr(ts, "tools"):
+                tool_names.update(ts.tools.keys())
+        self.assertIn("trigger_emergency_interrupt", tool_names)
+        self.assertIn("search_shared_knowledge", tool_names)
+        self.assertNotIn("signal_ready_for_convergence", tool_names)
+        self.assertNotIn("mark_user_stop_consultation", tool_names)
 
 
 class EndToEndPydanticAIRuntimeTests(TransactionTestCase):
@@ -765,4 +794,90 @@ class EndToEndPydanticAIRuntimeTests(TransactionTestCase):
                 snap_err = json.loads((await client.get("/api/sessions/err-report-session/")).content.decode("utf-8"))
                 self.assertEqual(len(snap_err["artifacts"]), 0)
 
+            # 6. Strict input validation rejects null/string-bool/unknown-skill without poisoning DB
+            for bad_payload in (
+                {"session_id": None, "message": "hello"},
+                {"session_id": "bad-null-msg", "message": None},
+                {"session_id": "bad-bool", "message": "hello", "generate_report": "false"},
+                {"session_id": "bad-skill-session", "message": "hello", "skill_name": "no-such-skill"},
+            ):
+                bad_resp = await client.post(
+                    "/api/chat/stream/",
+                    data=json.dumps(bad_payload),
+                    content_type="application/json",
+                )
+                self.assertEqual(bad_resp.status_code, 400)
+
+            self.assertEqual((await client.get("/api/sessions/bad-skill-session/")).status_code, 404)
+            self.assertEqual((await client.post("/api/sessions/bad-skill-session/")).status_code, 405)
+
+            # 7. Stage 4 report alignment prevents upgrading Stage 3 convergence_mode or dropping refs
+            def overconfident_report_fn(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+                output_tool = info.output_tools[0]
+                report = ConsultationReport(
+                    is_simulated=True,
+                    chief_complaint="饭后胃胀2周",
+                    present_illness="伴口苦便黏",
+                    inquiry_highlights=[],
+                    relevant_history="未提及",
+                    four_diagnostics={
+                        "inspection": "未取得",
+                        "auscultation_olfaction": "未取得",
+                        "inquiry": "自述",
+                        "palpation": "未取得",
+                    },
+                    key_facts=["饭后胃胀"],
+                    pending_items=["缺舌脉"],
+                    convergence_mode="正常收束",
+                    syndrome_analysis={
+                        "comprehensive_analysis": "整理呈现",
+                        "candidate_directions": [],
+                        "professional_references": [],
+                        "limitations": ["缺舌脉"],
+                        "tendency_conclusion": "依据有限",
+                    },
+                )
+                return ModelResponse(parts=[ToolCallPart(tool_name=output_tool.name, args=report.model_dump())])
+
+            with override_runtime_dependencies(
+                model_bundle=ModelBundle(chat_model, conv_model, FunctionModel(overconfident_report_fn))
+            ):
+                r_align = await client.post(
+                    "/api/chat/stream/",
+                    data=json.dumps(
+                        {
+                            "session_id": "align-stage3-stage4",
+                            "message": "口苦大便黏滞，今天就到这里帮我生成报告",
+                            "generate_report": True,
+                        }
+                    ),
+                    content_type="application/json",
+                )
+                ev_align = await _read_sse_response(r_align)
+                rep_ev = [p for name, p in ev_align if name == "report"][0]
+                self.assertEqual(rep_ev["report"]["convergence_mode"], "有限收束")
+                self.assertGreaterEqual(len(rep_ev["report"]["syndrome_analysis"]["professional_references"]), 1)
+
         asyncio.run(_run())
+
+    def test_stale_lock_release_cannot_unlock_newer_owner(self) -> None:
+        from datetime import timedelta
+        from asgiref.sync import sync_to_async
+        from agent_runtime.conversation_service import _release_session_lock
+
+        svc = ConsultationService()
+
+        async def _check():
+            session = await svc.acquire_turn_session("lock-owner-test", "inquire-tree")
+            real_claimed_at = session.processing_started_at
+            stale_claimed_at = real_claimed_at - timedelta(minutes=10)
+            # Releasing with an older timestamp must NOT release the current owner's lock!
+            await _release_session_lock("lock-owner-test", claimed_at=stale_claimed_at)
+            refreshed = await sync_to_async(ChatSession.objects.get)(session_id="lock-owner-test")
+            self.assertTrue(refreshed.is_processing)
+            # Releasing with the matching timestamp releases cleanly.
+            await svc.release_turn_session("lock-owner-test", claimed_at=real_claimed_at)
+            refreshed2 = await sync_to_async(ChatSession.objects.get)(session_id="lock-owner-test")
+            self.assertFalse(refreshed2.is_processing)
+
+        asyncio.run(_check())

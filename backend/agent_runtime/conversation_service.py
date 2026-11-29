@@ -108,8 +108,11 @@ def _acquire_session_lock(session_id: str, skill_name: str) -> ChatSession:
 
 
 @sync_to_async(thread_sensitive=True)
-def _release_session_lock(session_id: str) -> None:
-    ChatSession.objects.filter(session_id=session_id).update(
+def _release_session_lock(session_id: str, claimed_at=None) -> None:
+    qs = ChatSession.objects.filter(session_id=session_id)
+    if claimed_at is not None:
+        qs = qs.filter(processing_started_at=claimed_at)
+    qs.update(
         is_processing=False,
         processing_started_at=None,
     )
@@ -138,6 +141,7 @@ def _persist_session_state(
         "emergency_reason": emergency_reason,
         "user_stopped": user_stopped,
         "version": F("version") + 1,
+        "updated_at": timezone.now(),
     }
     if update_convergence:
         fields["convergence_json"] = convergence_json
@@ -248,9 +252,9 @@ class ConsultationService:
             _IN_PROCESS_ACTIVE_SESSIONS.discard(session_id)
             raise
 
-    async def release_turn_session(self, session_id: str) -> None:
+    async def release_turn_session(self, session_id: str, claimed_at=None) -> None:
         try:
-            await _release_session_lock(session_id)
+            await _release_session_lock(session_id, claimed_at=claimed_at)
         finally:
             _IN_PROCESS_ACTIVE_SESSIONS.discard(session_id)
 
@@ -270,6 +274,7 @@ class ConsultationService:
         releases the session lock in its `finally` block (including on client disconnect).
         """
         session_id = session.session_id
+        claimed_at = session.processing_started_at
         try:
             raw_history = deserialize_messages(session.messages_json)
             deps = HerbLensDeps(
@@ -336,6 +341,7 @@ class ConsultationService:
             wants_convergence_or_report = bool(
                 request_convergence or generate_report or stop_check.wants_report
             )
+            deps.concluding_this_turn = wants_convergence_or_report
 
             if stop_check.is_stop_request and not wants_convergence_or_report:
                 deps.user_stopped = True
@@ -590,6 +596,21 @@ class ConsultationService:
                     )
                     report: ConsultationReport = report_result.output
 
+                    # Enforce Stage 4 -> Stage 3 consistency: Report Agent formats Stage 3 results
+                    # and must never upgrade Stage 3's convergence_mode or drop verified references.
+                    updates: dict[str, Any] = {}
+                    if report.convergence_mode != assessment.convergence_mode:
+                        updates["convergence_mode"] = assessment.convergence_mode
+                    if (
+                        assessment.professional_references
+                        and not report.syndrome_analysis.professional_references
+                    ):
+                        updates["syndrome_analysis"] = report.syndrome_analysis.model_copy(
+                            update={"professional_references": list(assessment.professional_references)}
+                        )
+                    if updates:
+                        report = report.model_copy(update=updates)
+
                     # Defense in depth: ensure no artifact is ever persisted if emergency flipped.
                     if not deps.emergency_triggered:
                         artifact_id = await _save_consultation_artifact(
@@ -639,4 +660,4 @@ class ConsultationService:
         except Exception as exc:
             yield format_sse("error", sanitize_error_for_client(exc))
         finally:
-            await self.release_turn_session(session_id)
+            await self.release_turn_session(session_id, claimed_at=claimed_at)

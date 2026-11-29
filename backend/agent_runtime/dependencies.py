@@ -37,6 +37,7 @@ class HerbLensDeps:
     emergency_reason: str = ""
     user_stopped: bool = False
     user_stop_reason: str = ""
+    concluding_this_turn: bool = False
     ready_for_convergence: bool = False
     ready_for_convergence_reason: str = ""
 

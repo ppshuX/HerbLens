@@ -9,8 +9,12 @@ from typing import Any
 from django.db import DatabaseError
 from pydantic import ValidationError
 from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelContextWindowExceededError,
     ModelHTTPError,
     OutputTokenLimitExceeded,
+    ToolFailedError,
+    ToolRetryError,
     UnexpectedModelBehavior,
     UsageLimitExceeded,
 )
@@ -64,7 +68,7 @@ def sanitize_error_for_client(exc: Exception) -> dict[str, str]:
             "code": "llm_configuration_error",
             "message": "模型服务尚未正确配置，请检查环境变量后重试。",
         }
-    if isinstance(exc, (OutputTokenLimitExceeded, UsageLimitExceeded)):
+    if isinstance(exc, (OutputTokenLimitExceeded, UsageLimitExceeded, ModelContextWindowExceededError)):
         return {
             "code": "token_limit_exceeded",
             "message": "本轮模型生成超出长度或配额限制，请尝试精简描述或调整模型长度配置后重试。",
@@ -74,12 +78,17 @@ def sanitize_error_for_client(exc: Exception) -> dict[str, str]:
             "code": "report_validation_failed",
             "message": "结构化问诊报告未能通过格式校验，本次未保存不完整报告，请稍后重试。",
         }
+    if isinstance(exc, (ToolFailedError, ToolRetryError)):
+        return {
+            "code": "tool_execution_error",
+            "message": "本轮工具调用未能顺利完成，请稍后重试。",
+        }
     if isinstance(exc, UnexpectedModelBehavior):
         return {
             "code": "model_output_error",
             "message": "模型输出未能满足本轮工具调用或结构校验要求，请重试。",
         }
-    if isinstance(exc, ModelHTTPError):
+    if isinstance(exc, (ModelHTTPError, ModelAPIError)):
         return {
             "code": "model_upstream_error",
             "message": "模型服务暂时不可用或返回异常，请稍后重试。",

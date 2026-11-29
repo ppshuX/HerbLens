@@ -7,8 +7,8 @@ from pydantic_ai import FunctionToolset, RunContext
 from agent_runtime.dependencies import ConsultationStage, HerbLensDeps
 
 
-def build_safety_toolset() -> FunctionToolset[HerbLensDeps]:
-    """Create a FunctionToolset exposing hard safety interrupt & consultation lifecycle signals."""
+def build_safety_toolset(*, include_lifecycle_tools: bool = True) -> FunctionToolset[HerbLensDeps]:
+    """Create a FunctionToolset exposing hard safety interrupt & optional lifecycle signals."""
     toolset: FunctionToolset[HerbLensDeps] = FunctionToolset()
 
     @toolset.tool
@@ -30,32 +30,34 @@ def build_safety_toolset() -> FunctionToolset[HerbLensDeps]:
             "请立即直接引导用户联系当地急救服务或就近急诊，必要时请身边人协助；不继续常规追问，不等待资料补充。"
         )
 
-    @toolset.tool
-    def mark_user_stop_consultation(ctx: RunContext[HerbLensDeps], reason: str) -> str:
-        """Record that the user explicitly asked to end the routine inquiry early."""
-        clean_reason = (reason or "用户主动请求停止常规问诊").strip()
-        ctx.deps.user_stopped = True
-        ctx.deps.user_stop_reason = clean_reason
-        ctx.deps.tool_audit_log.append(
-            {"tool": "mark_user_stop_consultation", "reason": clean_reason}
-        )
-        return (
-            "USER_STOP_RECORDED: 已记录用户主动停止问诊。"
-            "请礼貌确认停止常规追问，如用户希望基于当前已采集信息整理报告，将按有限收束/用户主动停止处理。"
-        )
+    if include_lifecycle_tools:
 
-    @toolset.tool
-    def signal_ready_for_convergence(ctx: RunContext[HerbLensDeps], reason: str) -> str:
-        """Signal that inquiry coverage is ready to enter independent Stage 3 convergence assessment."""
-        clean_reason = (reason or "主要线索与十问歌覆盖复核已完成").strip()
-        ctx.deps.ready_for_convergence = True
-        ctx.deps.ready_for_convergence_reason = clean_reason
-        ctx.deps.tool_audit_log.append(
-            {"tool": "signal_ready_for_convergence", "reason": clean_reason}
-        )
-        return (
-            "CONVERGENCE_SIGNAL_RECORDED: 已标记进入独立阶段 3 收束判断。"
-            "本轮回复请先简明告知用户将进入综合整理阶段，不要在对话轮中直接输出临床确诊或替代结构化报告。"
-        )
+        @toolset.tool
+        def mark_user_stop_consultation(ctx: RunContext[HerbLensDeps], reason: str) -> str:
+            """Record that the user explicitly asked to end the routine inquiry early."""
+            clean_reason = (reason or "用户主动请求停止常规问诊").strip()
+            ctx.deps.user_stopped = True
+            ctx.deps.user_stop_reason = clean_reason
+            ctx.deps.tool_audit_log.append(
+                {"tool": "mark_user_stop_consultation", "reason": clean_reason}
+            )
+            return (
+                "USER_STOP_RECORDED: 已记录用户主动停止问诊。"
+                "请礼貌确认停止常规追问，如用户希望基于当前已采集信息整理报告，将按有限收束/用户主动停止处理。"
+            )
+
+        @toolset.tool
+        def signal_ready_for_convergence(ctx: RunContext[HerbLensDeps], reason: str) -> str:
+            """Signal that inquiry coverage is ready to enter independent Stage 3 convergence assessment."""
+            clean_reason = (reason or "主要线索与十问歌覆盖复核已完成").strip()
+            ctx.deps.ready_for_convergence = True
+            ctx.deps.ready_for_convergence_reason = clean_reason
+            ctx.deps.tool_audit_log.append(
+                {"tool": "signal_ready_for_convergence", "reason": clean_reason}
+            )
+            return (
+                "CONVERGENCE_SIGNAL_RECORDED: 已标记进入独立阶段 3 收束判断。"
+                "本轮回复请先简明告知用户将进入综合整理阶段，不要在对话轮中直接输出临床确诊或替代结构化报告。"
+            )
 
     return toolset
