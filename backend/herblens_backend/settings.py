@@ -53,6 +53,7 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "herblens_backend.wsgi.application"
+ASGI_APPLICATION = "herblens_backend.asgi.application"
 
 DATABASES = {
     "default": {

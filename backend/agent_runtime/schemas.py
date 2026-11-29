@@ -1,0 +1,268 @@
+"""Pydantic v2 structured schemas for Stage 3 Convergence & Stage 4 Consultation Report.
+
+Aligned directly with:
+- skills/inquire-tree/references/diagnosis-method.md (Stage 3 independent convergence)
+- skills/inquire-tree/references/report-template.md (Stage 4 seven-module report)
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+TendencyLevel = Literal[
+    "倾向性相对明确",
+    "存在一定倾向，但依据有限",
+    "暂不能形成可靠倾向",
+]
+
+ConvergenceMode = Literal[
+    "正常收束",
+    "有限收束",
+    "用户主动停止",
+]
+
+ConvergenceDecision = Literal[
+    "need_more_inquiry",
+    "limited_convergence",
+    "normal_convergence",
+]
+
+
+class InquiryDimensionItem(BaseModel):
+    """Single covered inquiry dimension from the Ten Questions framework."""
+
+    dimension: str = Field(
+        description="问诊维度，如寒热、汗出、头身、饮食、胸腹、二便、听觉、口渴、睡眠、情志"
+    )
+    result: str = Field(
+        description="实际采集结果，须明确区分明确否认、未询问、未注意、未选择或无法确认"
+    )
+
+
+class FourDiagnosticsRecord(BaseModel):
+    """Explicit acquisition status for the four TCM diagnostic methods (望闻问切)."""
+
+    inspection: str = Field(
+        description="望诊实际取得情况；线上未实际望诊须明确标注未取得，用户转述/附件须标注来源"
+    )
+    auscultation_olfaction: str = Field(
+        description="闻诊实际取得情况；线上未取得须明确标注"
+    )
+    inquiry: str = Field(
+        description="问诊实际取得情况与信息来源"
+    )
+    palpation: str = Field(
+        description="切诊实际取得情况；线上无法切脉及腹诊按压须明确标注未取得"
+    )
+
+
+class SyndromeCandidate(BaseModel):
+    """Candidate TCM syndrome direction with paired positive and negative evidence."""
+
+    name: str = Field(description="可能的证候方向（仅作倾向参考，不表述为临床确诊）")
+    tendency_level: TendencyLevel = Field(description="与实际证据相匹配的倾向程度三档之一")
+    supporting_evidence: list[str] = Field(
+        default_factory=list,
+        description="实际采集到的主要支持依据及相互印证情况",
+    )
+    counter_evidence: list[str] = Field(
+        default_factory=list,
+        description="与该方向不一致或尚无法解释的反向证据",
+    )
+
+
+class ConvergenceAssessment(BaseModel):
+    """Independent Stage 3 convergence output per skills/inquire-tree/references/diagnosis-method.md.
+
+    Stage 3 performs holistic synthesis, evidence/counter-evidence weighing, professional source
+    verification, gap checking, and uncertainty preservation BEFORE Stage 4 formats the report.
+    """
+
+    decision: ConvergenceDecision = Field(
+        description=(
+            "信息充分性决策：need_more_inquiry（存在重要且可取得缺口需返回动态问诊）、"
+            "limited_convergence（关键资料线上不可取得或矛盾未解，有限收束）、"
+            "normal_convergence（信息已足以形成有依据倾向分析，正常收束）"
+        )
+    )
+    convergence_mode: ConvergenceMode = Field(
+        description="收束情况：正常收束、有限收束或用户主动停止"
+    )
+    follow_up_gaps: list[str] = Field(
+        default_factory=list,
+        description="当 decision 为 need_more_inquiry 时，列出仍可向用户核实的关键信息缺口",
+    )
+    suggested_follow_up_question: str = Field(
+        default="",
+        description="当需要返回动态问诊时，针对具体缺口的简洁中立补充问句",
+    )
+    key_facts: list[str] = Field(
+        default_factory=list,
+        description="整合本次完整问诊后确认的关键事实（保留时间与来源，不重复计分）",
+    )
+    unresolved_contradictions: list[str] = Field(
+        default_factory=list,
+        description="尚未澄清的矛盾陈述（如实分别保留，不自行选定单一说法）",
+    )
+    pending_items: list[str] = Field(
+        default_factory=list,
+        description="尚未取得的重要信息及其对判断的影响",
+    )
+    comprehensive_analysis: str = Field(
+        description="1. 综合分析：结合主诉、病程与各表现之间的联系进行整体概括"
+    )
+    candidate_directions: list[SyndromeCandidate] = Field(
+        default_factory=list,
+        description="2–4. 可能的证候方向及其倾向程度、支持依据与反向证据",
+    )
+    professional_references: list[str] = Field(
+        default_factory=list,
+        description="5. 实际查阅的专业依据（含来源题名与章节/页码定位；若未查阅到须如实注明）",
+    )
+    limitations: list[str] = Field(
+        default_factory=list,
+        description="6. 判断局限（关键资料缺失、未解决矛盾、线上四诊局限及证据不足说明）",
+    )
+    tendency_conclusion: str = Field(
+        description="7. 最终倾向性结论（不表述为临床确诊；证据不足时说明暂不能形成可靠倾向的原因）"
+    )
+
+
+class SyndromeAnalysisSection(BaseModel):
+    """Module 7 of ConsultationReport, directly presenting Stage 3 ConvergenceAssessment."""
+
+    comprehensive_analysis: str = Field(description="1. 综合分析")
+    candidate_directions: list[SyndromeCandidate] = Field(
+        default_factory=list,
+        description="2–4. 可能的证候方向及支持/反向证据",
+    )
+    professional_references: list[str] = Field(
+        default_factory=list,
+        description="5. 实际查阅的专业依据",
+    )
+    limitations: list[str] = Field(
+        default_factory=list,
+        description="6. 判断局限",
+    )
+    tendency_conclusion: str = Field(description="7. 倾向性结论")
+
+
+class ConsultationReport(BaseModel):
+    """Structured Stage 4 seven-module TCM consultation report per report-template.md."""
+
+    is_simulated: bool = Field(default=True, description="是否为模拟问诊体验")
+    chief_complaint: str = Field(description="一、主诉（主要不适及持续时间）")
+    present_illness: str = Field(
+        description="二、现病史（起病时间、症状特征、演变、诱因、伴随表现及加重缓解因素）"
+    )
+    inquiry_highlights: list[InquiryDimensionItem] = Field(
+        default_factory=list,
+        description="三、问诊要录（仅保留本次相关维度）",
+    )
+    relevant_history: str = Field(
+        description="四、相关病史（既往史、用药与检查记录，保留来源与时间；未提及须明示）"
+    )
+    four_diagnostics: FourDiagnosticsRecord = Field(description="五、四诊采集情况")
+    key_facts: list[str] = Field(default_factory=list, description="六、问诊小结 - 关键事实")
+    pending_items: list[str] = Field(default_factory=list, description="六、问诊小结 - 待核实事项")
+    convergence_mode: ConvergenceMode = Field(description="六、问诊小结 - 收束情况")
+    syndrome_analysis: SyndromeAnalysisSection = Field(description="七、中医辨证倾向分析")
+    safety_notice: str = Field(
+        default=(
+            "本报告包含基于用户自述及已取得资料形成的中医辨证倾向分析，"
+            "仅供健康信息参考，不构成临床诊断或医疗意见；如症状持续加重或出现报警征象，请及时线下就医。"
+        )
+    )
+
+    def to_markdown(self) -> str:
+        """Render the validated report strictly following report-template.md."""
+        lines: list[str] = ["# 中医问诊报告 · Inquire Tree"]
+        if self.is_simulated:
+            lines.append("\n> 模拟体验")
+
+        lines.extend(["", "## 一、主诉", "", self.chief_complaint])
+        lines.extend(["", "## 二、现病史", "", self.present_illness])
+
+        lines.extend(["", "## 三、问诊要录", ""])
+        if self.inquiry_highlights:
+            lines.extend(["| 问诊维度 | 采集结果 |", "|---|---|"])
+            for item in self.inquiry_highlights:
+                lines.append(f"| {item.dimension} | {item.result} |")
+        else:
+            lines.append("本次未采集到额外分维度问诊要录。")
+
+        lines.extend(["", "## 四、相关病史", "", self.relevant_history])
+        lines.extend(
+            [
+                "",
+                "## 五、四诊采集情况",
+                "",
+                "| 四诊 | 实际取得的资料 |",
+                "|---|---|",
+                f"| 望诊 | {self.four_diagnostics.inspection} |",
+                f"| 闻诊 | {self.four_diagnostics.auscultation_olfaction} |",
+                f"| 问诊 | {self.four_diagnostics.inquiry} |",
+                f"| 切诊 | {self.four_diagnostics.palpation} |",
+            ]
+        )
+
+        facts_txt = "；".join(self.key_facts) if self.key_facts else "暂无充分已核实事实"
+        pending_txt = "；".join(self.pending_items) if self.pending_items else "无"
+        lines.extend(
+            [
+                "",
+                "## 六、问诊小结",
+                "",
+                f"- 关键事实：{facts_txt}",
+                f"- 待核实事项：{pending_txt}",
+                f"- 收束情况：{self.convergence_mode}",
+            ]
+        )
+
+        sa = self.syndrome_analysis
+        lines.extend(
+            [
+                "",
+                "## 七、中医辨证倾向分析",
+                "",
+                "### 1. 综合分析",
+                "",
+                sa.comprehensive_analysis,
+                "",
+                "### 2. 可能的证候方向",
+                "",
+            ]
+        )
+        if sa.candidate_directions:
+            for cand in sa.candidate_directions:
+                lines.append(f"- **{cand.name}**（{cand.tendency_level}）")
+        else:
+            lines.append("- 当前依据不足，暂不列出单一倾向证候方向。")
+
+        lines.extend(["", "### 3. 支持依据", ""])
+        support_lines = [
+            f"- {cand.name}：{'；'.join(cand.supporting_evidence)}"
+            for cand in sa.candidate_directions
+            if cand.supporting_evidence
+        ]
+        lines.extend(support_lines or ["- 暂无充分支持依据。"])
+
+        lines.extend(["", "### 4. 反向证据", ""])
+        counter_lines = [
+            f"- {cand.name}：{'；'.join(cand.counter_evidence)}"
+            for cand in sa.candidate_directions
+            if cand.counter_evidence
+        ]
+        lines.extend(counter_lines or ["- 暂未发现明确反向证据或相关线索尚未核实。"])
+
+        lines.extend(["", "### 5. 专业依据", ""])
+        lines.extend([f"- {ref}" for ref in sa.professional_references] or ["- 未取得足够直接专业文献支撑。"])
+
+        lines.extend(["", "### 6. 判断局限", ""])
+        lines.extend([f"- {lim}" for lim in sa.limitations] or ["- 线上无法完成望、闻、切诊及线下检查。"])
+
+        lines.extend(["", "### 7. 倾向性结论", "", sa.tendency_conclusion, "", "---", "", self.safety_notice])
+        return "\n".join(lines)
