@@ -15,7 +15,7 @@
     focusEntity: null,
     conceptFocus: null,
     contrastFocus: null,
-    archMech: "evidence",
+    archMech: "routing",
     archCase: null,
     archStep: 0,
     itTab: "all",
@@ -196,8 +196,8 @@
         state.trail = [];
       }
     } else if (v === "architecture") {
-      state.archMech = (parts[1] && DATA.mechanisms[parts[1]]) ? parts[1] : "evidence";
-      state.archCase = (parts[2] && DATA.mechanisms[state.archMech].cases[parts[2]]) ? parts[2] : null;
+      state.archMech = (parts[1] && DATA.mechanisms[parts[1]]) ? parts[1] : "routing";
+      state.archCase = (parts[2] && DATA.mechanisms[state.archMech].cases && DATA.mechanisms[state.archMech].cases[parts[2]]) ? parts[2] : null;
       state.archStep = 0;
       state.trail = [];
     } else if (v === "decisions") {
@@ -1323,9 +1323,46 @@
   }
 
   function renderArchitecture() {
-    const m = DATA.mechanisms[state.archMech];
-    const activeCase = state.archCase ? m.cases[state.archCase] : null;
+    const m = DATA.mechanisms[state.archMech] || DATA.mechanisms.routing;
+    const isSkillView = m.kind === "skill-arch";
+    const activeCase = (!isSkillView && state.archCase && m.cases) ? m.cases[state.archCase] : null;
     const curStep = activeCase ? activeCase.steps[state.archStep] : null;
+
+    const archNavHtml = `
+      <nav class="arch-nav-grid" aria-label="信息流转架构分层切换">
+        ${Object.values(DATA.mechanisms).map((item) => `
+          <button type="button" class="arch-nav-card ${state.archMech === item.id ? "active" : ""} ${item.isLive ? "live" : ""}" data-action="arch-mech" data-key="${item.id}" aria-pressed="${state.archMech === item.id ? "true" : "false"}">
+            <div class="arch-nav-top">
+              <span class="mono arch-nav-code">${esc(item.code)}</span>
+              <span class="arch-nav-badge ${item.isLive ? "live" : ""}">${esc(item.statusLabel || "概念蓝图")}</span>
+            </div>
+            <div class="arch-nav-title">${esc(item.title)}</div>
+            <div class="arch-nav-note">${esc(item.tabNote || "")}</div>
+          </button>
+        `).join("")}
+      </nav>
+    `;
+
+    const archHeadHtml = `
+      <div class="stage-head arch-stage-head">
+        <div>
+          <div class="eyebrow">
+            <span>ARCHITECTURE / ${esc(m.code)} · ${esc(m.layerTag || "")}</span>
+            <span class="status-chip ${m.isLive ? "live" : ""}">${esc(m.isLive ? "源码同步 · Inquire Tree（8 文件 · 4 阶段）" : "概念蓝图 · 可步进推演")}</span>
+          </div>
+          <h1 class="stage-title">${esc(m.title)}</h1>
+          <p class="stage-sub">${esc(m.desc)}</p>
+        </div>
+      </div>
+    `;
+
+    if (isSkillView) {
+      return `
+        ${archNavHtml}
+        ${archHeadHtml}
+        ${renderInquireTreeSection()}
+      `;
+    }
 
     const visitedNodes = new Set();
     const visitedEdges = new Set();
@@ -1382,7 +1419,7 @@
             sNeed = nStyle("r_need"), sPlain = nStyle("r_plain"), sSkill = nStyle("r_skill"),
             sEnough = nStyle("r_enough"), sCap = nStyle("r_cap"), sOut = nStyle("r_out");
       svgContent = `
-        <svg class="svg-diagram" viewBox="0 0 1020 430" role="img" aria-label="01 请求路由与轻量运行控制流图">
+        <svg class="svg-diagram" viewBox="0 0 1020 430" role="img" aria-label="01 Agent 主链路信息流转图">
           <defs>
             <marker id="a-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#2A6A51"/></marker>
             <marker id="a-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#B45309"/></marker>
@@ -1474,7 +1511,7 @@
       const sQ = nStyle("e_q"), sLocal = nStyle("e_local"), sJudge = nStyle("e_judge"),
             sExt = nStyle("e_ext"), sRecheck = nStyle("e_recheck"), sCite = nStyle("e_cite"), sRefuse = nStyle("e_refuse", true);
       svgContent = `
-        <svg class="svg-diagram" viewBox="0 0 1000 454" role="img" aria-label="02 本地优先与充分性补证控制环">
+        <svg class="svg-diagram" viewBox="0 0 1000 454" role="img" aria-label="03 RAG 与取证逻辑控制环">
           <defs>
             <marker id="e-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#2A6A51"/></marker>
             <marker id="e-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#B45309"/></marker>
@@ -1555,7 +1592,7 @@
       const sOwn = nStyle("o_own"), sExt = nStyle("o_ext"), sAuth = nStyle("o_auth"),
             sValid = nStyle("o_valid"), sKb = nStyle("o_kb"), sRep = nStyle("o_rep"), sStop = nStyle("o_stop", true);
       svgContent = `
-        <svg class="svg-diagram" viewBox="0 0 1000 400" role="img" aria-label="03 产物复用与外部材料校验控制流">
+        <svg class="svg-diagram" viewBox="0 0 1000 400" role="img" aria-label="04 产物与材料校验控制流">
           <defs>
             <marker id="o-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#2A6A51"/></marker>
             <marker id="o-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#9F2D20"/></marker>
@@ -1619,21 +1656,8 @@
     const archFocusHtml = state.focusEntity ? renderEntityFocusBar(state.focusEntity, "clear-focus") : "";
 
     return `
-      <div class="stage-head">
-        <div>
-          <div class="eyebrow">
-            <span>ARCHITECTURE / ${m.code}</span>
-            <span class="status-chip">概念运行推演 · 模拟材料</span>
-          </div>
-          <h1 class="stage-title">${esc(m.title)}</h1>
-          <p class="stage-sub">${esc(m.desc)}</p>
-        </div>
-        <div class="seg-bar">
-          ${Object.values(DATA.mechanisms).map((item) => `
-            <button type="button" class="seg-btn ${state.archMech === item.id ? "active" : ""}" data-action="arch-mech" data-key="${item.id}">${item.code} ${esc(item.title)}</button>
-          `).join("")}
-        </div>
-      </div>
+      ${archNavHtml}
+      ${archHeadHtml}
 
       <div class="plate">
         <div class="plate-toolbar">
@@ -1687,12 +1711,13 @@
         ` : `
           <div class="legend-bar mono">
             <span>◆ 菱形=条件判断 &nbsp;&nbsp; ↺ 虚线=追问/复核回环 &nbsp;&nbsp; ╍ 红虚线=安全约束或证据不足降级出口</span>
-            <button type="button" style="border:0;background:transparent;color:var(--accent-pine);font-weight:600;" data-action="open-source" data-key="${m.source}">📖 展开机制基线原文 ›</button>
+            <div class="arch-legend-actions">
+              ${state.archMech === "routing" ? `<button type="button" class="arch-jump-btn" data-action="arch-mech" data-key="skills">展开 02 Skill 源码（Inquire Tree）→</button>` : ""}
+              <button type="button" style="border:0;background:transparent;color:var(--accent-pine);font-weight:600;" data-action="open-source" data-key="${m.source}">📖 展开机制基线原文 ›</button>
+            </div>
           </div>
         `}
       </div>
-
-      ${state.archMech === "routing" ? renderInquireTreeSection() : ""}
     `;
   }
 
@@ -2063,20 +2088,23 @@
     const flowFocus = state.itFocus && state.itFocus.kind === "flow" ? renderInquireTreeFocusStrip("flow", state.itFocus.key) : "";
 
     return `
-      <section id="inquire-tree-arch" class="it-section" aria-labelledby="inquire-tree-title">
-        <div class="it-head">
-          <div>
-            <div class="eyebrow">
-              <span>SKILL ARCHITECTURE / INQUIRE TREE</span>
-              <span class="status-chip">源码同步 · 8 文件 · 4 阶段</span>
-            </div>
-            <h2 id="inquire-tree-title" class="it-title">${esc(it.title)}</h2>
-            <p class="stage-sub">${esc(it.subtitle)}</p>
+      <section id="inquire-tree-arch" class="it-section" aria-label="Inquire Tree 中医问诊系统架构">
+        <div class="it-skill-bar">
+          <div class="it-skill-meta">
+            <span class="mono" style="font-size:11px;color:var(--ink-muted);">已落地 Skill：</span>
+            <span class="it-active-skill">
+              <span class="it-live-dot" aria-hidden="true"></span>
+              <strong>Inquire Tree · 中医问诊</strong>
+              <span class="mono" style="font-size:11px;color:var(--ink-muted);">SKILL.md + 7 份 references</span>
+            </span>
           </div>
-          <div class="seg-bar" role="group" aria-label="Inquire Tree 视图切换">
-            <button type="button" class="seg-btn ${state.itTab === "all" ? "active" : ""}" data-action="it-tab" data-key="all">双图并览</button>
-            <button type="button" class="seg-btn ${state.itTab === "deps" ? "active" : ""}" data-action="it-tab" data-key="deps">图一 · 文件依赖</button>
-            <button type="button" class="seg-btn ${state.itTab === "flow" ? "active" : ""}" data-action="it-tab" data-key="flow">图二 · 执行流程</button>
+          <div class="it-skill-controls">
+            <div class="seg-bar" role="group" aria-label="Inquire Tree 视图切换">
+              <button type="button" class="seg-btn ${state.itTab === "all" ? "active" : ""}" data-action="it-tab" data-key="all">双图并览</button>
+              <button type="button" class="seg-btn ${state.itTab === "deps" ? "active" : ""}" data-action="it-tab" data-key="deps">图一 · 文件依赖</button>
+              <button type="button" class="seg-btn ${state.itTab === "flow" ? "active" : ""}" data-action="it-tab" data-key="flow">图二 · 执行流程</button>
+            </div>
+            <button type="button" class="arch-source-link mono" data-action="open-source" data-key="skills">📖 基线 Skill 规范 ›</button>
           </div>
         </div>
 
@@ -2632,11 +2660,8 @@
       list.push({
         group: "课题任务与运行推演", code: "Skill", title: DATA.inquireTree.title,
         snippet: "8 文件依赖关系图与四阶段执行流程图（开始问诊 → 动态问诊 → 收束判断 → 生成报告）",
-        dest: "架构 · 01 ›",
-        run: () => {
-          navigate("architecture", { mech: "routing", caseId: null }, false);
-          setTimeout(() => document.getElementById("inquire-tree-arch")?.scrollIntoView({ behavior: "smooth", block: "start" }), 40);
-        }
+        dest: "架构 · 02 ›",
+        run: () => navigate("architecture", { mech: "skills", caseId: null }, false)
       });
     }
     return list;

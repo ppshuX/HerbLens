@@ -351,6 +351,12 @@ input:focus-visible,
   text-transform: none;
   color: var(--ink-secondary);
 }
+.status-chip.live {
+  border-color: rgba(42, 106, 81, 0.35);
+  background: var(--accent-soft);
+  color: var(--accent-pine);
+  font-weight: 600;
+}
 
 .stage-title {
   margin: 4px 0 0;
@@ -1091,31 +1097,177 @@ input:focus-visible,
   line-height: 1.55;
 }
 
-/* ================= Region 3B: Inquire Tree Skill Architecture Section ================= */
+/* ================= Region 3B: Architecture Layer Strip & Inquire Tree Skill View ================= */
+.arch-nav-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.arch-nav-card {
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 9px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  transition: border-color 140ms, background 140ms, box-shadow 140ms;
+}
+.arch-nav-card:hover {
+  border-color: var(--accent-stroke);
+  box-shadow: 0 3px 10px rgba(20, 28, 24, 0.045);
+}
+.arch-nav-card.active {
+  background: var(--accent-pine);
+  border-color: var(--accent-pine);
+  color: #FFFFFF;
+}
+
+.arch-nav-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.arch-nav-code {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-pine);
+  letter-spacing: 0.04em;
+}
+.arch-nav-card.active .arch-nav-code {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.arch-nav-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.arch-nav-badge.live {
+  background: var(--accent-soft);
+  color: var(--accent-pine);
+  font-weight: 600;
+}
+.arch-nav-card.active .arch-nav-badge {
+  background: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+}
+
+.arch-nav-title {
+  font-size: 14px;
+  font-weight: 680;
+  color: var(--ink-primary);
+  line-height: 1.3;
+  margin-top: 2px;
+}
+.arch-nav-card.active .arch-nav-title {
+  color: #FFFFFF;
+}
+
+.arch-nav-note {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+.arch-nav-card.active .arch-nav-note {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.arch-stage-head {
+  margin-bottom: 14px;
+}
+
+.arch-legend-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.arch-jump-btn {
+  border: 1px solid rgba(42, 106, 81, 0.35);
+  background: var(--accent-soft);
+  color: var(--accent-pine);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 99px;
+  transition: background 140ms, color 140ms, border-color 140ms;
+}
+.arch-jump-btn:hover {
+  background: var(--accent-pine);
+  border-color: var(--accent-pine);
+  color: #FFFFFF;
+}
+
 .it-section {
-  margin-top: 28px;
-  padding-top: 24px;
-  border-top: 1px solid var(--border-hairline);
   scroll-margin-top: calc(var(--header-h) + 14px);
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.it-head {
+.it-skill-bar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
 }
 
-.it-title {
-  margin: 4px 0 0;
-  font-size: 21px;
-  font-weight: 680;
-  letter-spacing: -0.02em;
-  color: var(--ink-primary);
+.it-skill-meta,
+.it-skill-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.it-active-skill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(42, 106, 81, 0.28);
+  font-size: 12.5px;
+  color: var(--accent-pine);
+}
+
+.it-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-stroke);
+  flex-shrink: 0;
+}
+
+.arch-source-link {
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-pine);
+}
+.arch-source-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .it-plate {
@@ -1662,6 +1814,9 @@ input:focus-visible,
   .bp-key-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .arch-nav-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .qoc-panel {
     grid-template-columns: 1fr;
     gap: 14px;
@@ -1713,11 +1868,21 @@ input:focus-visible,
   .stage-title {
     font-size: 19px;
   }
+  .arch-nav-grid {
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .arch-nav-card {
+    padding: 9px 10px;
+  }
+  .arch-nav-title {
+    font-size: 13px;
+  }
+  .arch-nav-note {
+    font-size: 11px;
+  }
   .it-section {
     scroll-margin-top: calc(var(--header-h) + 54px);
-  }
-  .it-title {
-    font-size: 18px;
   }
   .stage-sub {
     font-size: 13px;

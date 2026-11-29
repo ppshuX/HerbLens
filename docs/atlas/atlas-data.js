@@ -278,8 +278,12 @@ window.ATLAS_DATA = {
 
   mechanisms: {
     routing: {
-      id: "routing", code: "01", title: "请求路由与轻量运行",
-      desc: "真实控制流：先经紧急医疗风险分流，再判断是否需内置专业方法论；问诊进入多轮追问回环，药材识别真实调用受控视觉工具并核对鉴别知识。",
+      id: "routing", code: "01", title: "Agent 主链路",
+      layerTag: "全局总览 · 输入 → 输出",
+      tabNote: "总图：用户从输入到输出",
+      statusLabel: "概念蓝图",
+      isLive: false,
+      desc: "用户发来文字、图片或材料后，Agent 先拦紧急风险，再决定直接回答、加载内置 Skill 还是调用工具，最终交付回复与产物。",
       cases: {
         chat: {
           label: "普通闲聊（跳过 Skill）",
@@ -327,9 +331,24 @@ window.ATLAS_DATA = {
       },
       source: "architecture"
     },
+    skills: {
+      id: "skills", code: "02", title: "Skill 运行逻辑",
+      kind: "skill-arch",
+      layerTag: "主链路放大 ① · 加载内置 Skill",
+      tabNote: "展开：Inquire Tree 源码",
+      statusLabel: "源码同步",
+      isLive: true,
+      desc: "放大主链路中的「加载内置 Skill」环节：以已落地的中医问诊 Inquire Tree 为例，展示 8 份源码文件如何分工依赖，以及四阶段执行如何闭环。",
+      cases: {},
+      source: "skills"
+    },
     evidence: {
-      id: "evidence", code: "02", title: "本地优先与充分性补证",
-      desc: "RQ2 核心控制环：先检索本地可控混合库，经三重充分性判断分叉——充分直接引用生成；不足且允许外查则脱敏查白名单并二次复核；若不具备条件/不允许外查、外查失败超时超限或复核仍不足，则在已有证据范围内部分作答并诚实说明局限。",
+      id: "evidence", code: "03", title: "RAG 与取证逻辑",
+      layerTag: "主链路放大 ② · 查知识与验证据",
+      tabNote: "展开：本地检索与溯源",
+      statusLabel: "概念蓝图",
+      isLive: false,
+      desc: "放大主链路中的「查知识、证有据」环节：先查本地知识库并判断证据是否充分，不足时按规脱敏外查并二次核验，最后将观点绑到原文出处或诚实说明局限。",
       cases: {
         sufficient: {
           label: "知识问答（本地充分 → 直接引用）",
@@ -357,8 +376,12 @@ window.ATLAS_DATA = {
       source: "retrieval"
     },
     outputs: {
-      id: "outputs", code: "03", title: "产物复用与外部材料校验",
-      desc: "清晰区分自有问诊产物授权复用与外部上传材料检验；对字迹模糊、字段缺失或越界开方诉求提供显式拦截与降级出口。",
+      id: "outputs", code: "04", title: "产物与材料校验",
+      layerTag: "跨任务边界 · 产物复用与外部上传",
+      tabNote: "边界：复用与处方校验",
+      statusLabel: "概念蓝图",
+      isLive: false,
+      desc: "展示系统生成的问诊记录如何在用户授权下复用于下一次任务，以及用户上传的外部问诊单/手写处方如何先验来源与清晰度，守住不开方不调量红线。",
       cases: {
         reuse: {
           label: "自有问诊记录授权复用",
