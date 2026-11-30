@@ -10,7 +10,7 @@ HerbLens 是本科毕业设计《基于LLM的中医智能问诊系统的设计�
 
 ## 工程方向
 
-初步采用 Django 后端与 Vue 3 前端，在同一仓库中按业务模块组织为轻量化单体。模型、数据存储、检索实现和识别工具由后续调研与实验确定。
+采用 Django 6（ASGI）后端与 Vue 3 前端（待开发），在同一仓库中按业务模块组织为轻量化单体。Agent Runtime 已引入 `pydantic-ai-slim[openai]==2.77.0` 承接模型调用、工具编排、流式 SSE 与结构化报告校验，共享知识治理基于 Django ORM + SQLite + Curated Markdown。模型供应商通过环境变量切换（见 [`.env.example`](.env.example)），架构与接口细节见 [Agent Runtime & Shared Knowledge 架构说明](docs/shared-knowledge-foundation.md)。
 
 ## 项目入口
 

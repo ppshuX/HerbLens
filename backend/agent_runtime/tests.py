@@ -1,15 +1,25 @@
-"""Integration and end-to-end tests for Knowledge Retrieval, Skill sources.md, and Runtime."""
+"""Integration tests for Knowledge Retrieval, Skill sources.md, and Runtime backend contracts.
+
+Preserves all PR #3 Shared Knowledge Retrieval, tiered-indexing, provenance, and Skill contract
+tests while migrating the former consultation_pipeline stub assertions to the Pydantic AI Runtime.
+"""
 
 from __future__ import annotations
 
+import asyncio
+import json
 import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
+from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from agent_runtime.consultation_pipeline import run_knowledge_assisted_turn
+from accounts.models import Account
+from agent_runtime.conversation_service import ConsultationService, get_account_session_snapshot
 from agent_runtime.knowledge_retrieval import (
     KnowledgeRetrievalService,
     RetrievalResult,
@@ -18,11 +28,61 @@ from agent_runtime.knowledge_retrieval import (
     search_knowledge,
 )
 from agent_runtime.knowledge_retrieval.backends.base import RetrievalBackend
+from agent_runtime.model_provider import ModelBundle
 from agent_runtime.skill_loader import load_skill
 from knowledge.management.commands.seed_piman_pilot import seed_piman_pilot_data
 from knowledge.models import Document, KnowledgeEntry
 from knowledge.services.curated import register_knowledge_entry
 from knowledge.services.documents import register_document
+
+
+def _parse_sse_frames(chunks: list[bytes]) -> list[tuple[str, dict[str, Any]]]:
+    raw = b"".join(chunks).decode("utf-8")
+    events: list[tuple[str, dict[str, Any]]] = []
+    for block in raw.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        ev_name = "message"
+        data_line = "{}"
+        for line in block.splitlines():
+            if line.startswith("event: "):
+                ev_name = line[7:].strip()
+            elif line.startswith("data: "):
+                data_line = line[6:].strip()
+        events.append((ev_name, json.loads(data_line)))
+    return events
+
+
+def _make_knowledge_tool_probe_model(query_to_search: str, topics: list[str] | None = None) -> FunctionModel:
+    """Minimal deterministic FunctionModel exercising search_shared_knowledge via Pydantic AI."""
+
+    async def stream_fn(messages: list[ModelMessage], info: AgentInfo):
+        tool_returns: list[str] = []
+        last_tool_text = ""
+        for msg in reversed(messages):
+            if isinstance(msg, ModelRequest):
+                for part in msg.parts:
+                    if isinstance(part, ToolReturnPart):
+                        tool_returns.append(part.tool_name)
+                        last_tool_text = str(part.content)
+        if "search_shared_knowledge" not in tool_returns:
+            payload: dict[str, Any] = {"query": query_to_search}
+            if topics is not None:
+                payload["topics"] = topics
+            yield {
+                0: DeltaToolCall(
+                    name="search_shared_knowledge",
+                    json_args=json.dumps(payload, ensure_ascii=False),
+                )
+            }
+            return
+
+        if "LOCAL_KNOWLEDGE_INSUFFICIENT" in last_tool_text:
+            yield "当前本地已核验专业资料暂未覆盖该问题，因此暂不能给出可靠的辨证倾向结论，需进一步核查权威原文或线下诊察。"
+        else:
+            yield "已结合本地已核验的中医专业资料完成信息核对，相关要点仅用于问诊参考，不构成临床确诊。"
+
+    return FunctionModel(stream_function=stream_fn)
 
 
 class KnowledgeRetrievalAndSkillTests(TestCase):
@@ -58,13 +118,11 @@ class KnowledgeRetrievalAndSkillTests(TestCase):
         self.assertEqual(diff_res.hits[0].knowledge_id, "kn-piman-fd-version-diff")
 
     def test_topic_alias_and_metadata_filtering(self) -> None:
-        # Topic alias "胃痞" should resolve to canonical slug "piman".
         res = search_knowledge("七个证候 主症 次症", topics=["胃痞"], filters={"entry_type": "syndrome"})
         self.assertEqual(res.filtered_topics, ["piman"])
         self.assertEqual(len(res.hits), 1)
         self.assertEqual(res.hits[0].knowledge_id, "kn-piman-s1-syndromes")
 
-        # Filtering on an unseeded topic cleanly returns empty hits.
         empty_topic = search_knowledge("证候鉴别", topics=["bumei"])
         self.assertFalse(empty_topic.sufficient_local_hits)
         self.assertEqual(empty_topic.hits, [])
@@ -140,9 +198,10 @@ class KnowledgeRetrievalAndSkillTests(TestCase):
         self.assertEqual(skill.routing.retrieval_policy, "local_first")
         self.assertIn("piman", skill.routing.local_topics)
         self.assertTrue(skill.routing.external_escalation_enabled)
+        self.assertIn("interaction.md", skill.available_references)
+        self.assertIn("diagnosis-method.md", skill.available_references)
 
         raw = skill.routing.raw_markdown
-        # Preserve all anchors referenced by tcm-methodology.md, report-template.md, safety-and-limits.md, and Atlas.
         for anchor in (
             '<a id="syndrome-sources"></a>',
             '<a id="teaching"></a>',
@@ -154,80 +213,15 @@ class KnowledgeRetrievalAndSkillTests(TestCase):
         ):
             self.assertIn(anchor, raw)
 
-        # sources.md must point to unified Knowledge Retrieval without hardcoding a vector DB.
         self.assertIn("search_knowledge", raw)
         self.assertIn("get_document", raw)
         for forbidden_impl in ("chroma", "pinecone", "qdrant", "milvus", "faiss", "weaviate"):
             self.assertNotIn(forbidden_impl, raw.lower())
 
-        # Ensure sources.md stays a compact router rather than copying the full 7-syndrome curated body.
         self.assertNotIn("B04.06.03.01.02.05", raw)
         self.assertNotIn("胃中振水音", raw)
 
-    def test_e2e_piman_local_hit_hides_internal_retrieval_details(self) -> None:
-        outcome = run_knowledge_assisted_turn(
-            skill_name="inquire-tree",
-            user_query="最近饭后胃胀，痰湿内阻和脾胃湿热怎么鉴别？",
-            topics=["piman"],
-        )
-
-        self.assertFalse(outcome.needs_external_search)
-        self.assertTrue(outcome.uncertainty_preserved)
-        self.assertFalse(outcome.llm_connected)
-        self.assertGreaterEqual(len(outcome.citations), 1)
-        self.assertTrue(any("痞满中医诊疗专家共识（2023）" in c for c in outcome.citations))
-        self.assertGreaterEqual(len(outcome.work_material.referenced_documents), 1)
-
-        # User-facing output must stay dialogue-centric and never leak technical retrieval internals.
-        for leaked_token in ("internal_score", "mvp_keyword", "BM25", "chunk", "total_candidates_checked"):
-            self.assertNotIn(leaked_token, outcome.user_response)
-
-    def test_e2e_local_miss_escalates_to_external_authority_and_preserves_uncertainty(self) -> None:
-        outcome = run_knowledge_assisted_turn(
-            skill_name="inquire-tree",
-            user_query="最近一个月入睡困难，心脾两虚和心肾不交怎么鉴别？",
-        )
-
-        self.assertTrue(outcome.needs_external_search)
-        self.assertTrue(outcome.work_material.escalate_to_external_authority)
-        self.assertEqual(outcome.citations, [])
-        self.assertTrue(outcome.uncertainty_preserved)
-        self.assertIn("暂不能给出可靠的辨证倾向结论", outcome.user_response)
-        self.assertIn("sources.md", outcome.work_material.external_authority_guidance)
-
-    def test_pluggable_backend_allows_future_rag_without_changing_skill(self) -> None:
-        class DummyFutureRagBackend(RetrievalBackend):
-            name = "future_hybrid_rag_stub"
-
-            def search(
-                self,
-                query: str,
-                *,
-                topics: Sequence[str] | None = None,
-                filters: dict[str, Any] | None = None,
-                limit: int = 5,
-            ) -> RetrievalResult:
-                return RetrievalResult(
-                    query=query,
-                    hits=[],
-                    total_candidates_checked=0,
-                    filtered_topics=list(topics or []),
-                    backend_name=self.name,
-                    sufficient_local_hits=False,
-                    empty_reason="future rag stub empty",
-                )
-
-        custom_service = KnowledgeRetrievalService(backend=DummyFutureRagBackend())
-        outcome = run_knowledge_assisted_turn(
-            skill_name="inquire-tree",
-            user_query="痞满证候",
-            retrieval_service=custom_service,
-        )
-        self.assertEqual(outcome.work_material.retrieval_result.backend_name, "future_hybrid_rag_stub")
-        self.assertTrue(outcome.needs_external_search)
-
     def test_skill_other_reference_files_remain_intact(self) -> None:
-        # Confirm we did not disturb inquire-tree's other 7 files.
         skill_root = Path(settings.SKILLS_DIR) / "inquire-tree"
         for rel in (
             "SKILL.md",
@@ -240,3 +234,120 @@ class KnowledgeRetrievalAndSkillTests(TestCase):
             "references/sources.md",
         ):
             self.assertTrue((skill_root / rel).is_file(), f"Missing skill file: {rel}")
+
+
+class RuntimeKnowledgeBridgeTests(TransactionTestCase):
+    def setUp(self) -> None:
+        seed_piman_pilot_data()
+
+    def test_runtime_piman_local_hit_hides_internal_retrieval_details(self) -> None:
+        model = _make_knowledge_tool_probe_model("痰湿内阻和脾胃湿热怎么鉴别？", topics=["piman"])
+        bundle = ModelBundle(consultation_model=model, convergence_model=model, report_model=model)
+        service = ConsultationService(model_bundle=bundle)
+
+        async def _run():
+            acc = await sync_to_async(Account.objects.create_user)()
+            session, lock_token, _, _ = await service.acquire_turn_session(
+                account=acc,
+                initial_skill="inquire-tree",
+            )
+            chunks = [
+                c
+                async for c in service.stream_turn(
+                    account=acc,
+                    session=session,
+                    lock_token=lock_token,
+                    user_message="最近饭后胃胀，痰湿内阻和脾胃湿热怎么鉴别？",
+                )
+            ]
+            snap = await get_account_session_snapshot(session.session_id, account=acc)
+            return _parse_sse_frames(chunks), snap
+
+        events, snap = asyncio.run(_run())
+        self.assertIsNotNone(snap)
+        self.assertGreaterEqual(len(snap["citations"]), 1)
+        self.assertTrue(any("痞满中医诊疗专家共识（2023）" in c for c in snap["citations"]))
+
+        all_sse_payload = "\n".join(json.dumps(p, ensure_ascii=False) for _, p in events)
+        for leaked_token in ("internal_score", "mvp_keyword", "BM25", "chunk", "total_candidates_checked"):
+            self.assertNotIn(leaked_token, all_sse_payload)
+
+    def test_runtime_local_miss_preserves_uncertainty(self) -> None:
+        model = _make_knowledge_tool_probe_model("不寐 入睡困难 心脾两虚和心肾不交怎么鉴别？")
+        bundle = ModelBundle(consultation_model=model, convergence_model=model, report_model=model)
+        service = ConsultationService(model_bundle=bundle)
+
+        async def _run():
+            acc = await sync_to_async(Account.objects.create_user)()
+            session, lock_token, _, _ = await service.acquire_turn_session(
+                account=acc,
+                initial_skill="inquire-tree",
+            )
+            chunks = [
+                c
+                async for c in service.stream_turn(
+                    account=acc,
+                    session=session,
+                    lock_token=lock_token,
+                    user_message="最近一个月入睡困难，心脾两虚和心肾不交怎么鉴别？",
+                )
+            ]
+            snap = await get_account_session_snapshot(session.session_id, account=acc)
+            return _parse_sse_frames(chunks), snap
+
+        events, snap = asyncio.run(_run())
+        text = "".join(p["text"] for name, p in events if name == "delta")
+        self.assertEqual(snap["citations"], [])
+        self.assertIn("暂不能给出可靠的辨证倾向结论", text)
+
+    def test_pluggable_backend_allows_future_rag_without_changing_skill(self) -> None:
+        called_queries: list[str] = []
+
+        class DummyFutureRagBackend(RetrievalBackend):
+            name = "future_hybrid_rag_stub"
+
+            def search(
+                self,
+                query: str,
+                *,
+                topics: Sequence[str] | None = None,
+                filters: dict[str, Any] | None = None,
+                limit: int = 5,
+            ) -> RetrievalResult:
+                called_queries.append(query)
+                return RetrievalResult(
+                    query=query,
+                    hits=[],
+                    total_candidates_checked=0,
+                    filtered_topics=list(topics or []),
+                    backend_name=self.name,
+                    sufficient_local_hits=False,
+                    empty_reason="future rag stub empty",
+                )
+
+        custom_service = KnowledgeRetrievalService(backend=DummyFutureRagBackend())
+        model = _make_knowledge_tool_probe_model("痞满证候")
+        bundle = ModelBundle(consultation_model=model, convergence_model=model, report_model=model)
+        service = ConsultationService(model_bundle=bundle, retrieval_service=custom_service)
+
+        async def _run():
+            acc = await sync_to_async(Account.objects.create_user)()
+            session, lock_token, _, _ = await service.acquire_turn_session(
+                account=acc,
+                initial_skill="inquire-tree",
+            )
+            chunks = [
+                c
+                async for c in service.stream_turn(
+                    account=acc,
+                    session=session,
+                    lock_token=lock_token,
+                    user_message="痞满证候",
+                )
+            ]
+            return _parse_sse_frames(chunks)
+
+        events = asyncio.run(_run())
+        self.assertEqual(called_queries, ["痞满证候"])
+        all_sse_payload = "\n".join(json.dumps(p, ensure_ascii=False) for _, p in events)
+        self.assertNotIn("future_hybrid_rag_stub", all_sse_payload)
