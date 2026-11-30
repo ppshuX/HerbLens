@@ -356,6 +356,22 @@ class LlmClientTests(QualityTestCase):
             self.assertEqual(sent["model"], "judge-model")
             self.assertEqual(sent["temperature"], 0)
 
+    def test_truncated_output_is_reported_as_truncation(self) -> None:
+        with override_settings(QUALITY_LLM=REMOTE_LLM):
+            opener = mock.MagicMock()
+            response = opener.open.return_value.__enter__.return_value
+            response.read.return_value = json.dumps(
+                {
+                    "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                    "usage": {"completion_tokens_details": {"reasoning_tokens": 4096}},
+                }
+            ).encode("utf-8")
+            with mock.patch("urllib.request.build_opener", return_value=opener):
+                with self.assertRaisesRegex(llm.LLMError, "QUALITY_LLM_MAX_TOKENS") as caught:
+                    llm.chat_json("s", "u", purpose="diagnosis")
+            self.assertIn("推理占用 4096", str(caught.exception))
+            self.assertEqual(llm.status()["used_today"], 1)
+
     def test_configuration_and_locality(self) -> None:
         self.assertFalse(llm.configured())
         with override_settings(QUALITY_LLM={**REMOTE_LLM, "provider": "ollama", "base_url": "", "api_key": ""}):

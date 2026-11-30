@@ -66,7 +66,8 @@ QUALITY_LLM = {
     "base_url": os.environ.get("QUALITY_LLM_BASE_URL", "").strip(),
     "api_key": os.environ.get("QUALITY_LLM_API_KEY", "").strip(),
     "model": os.environ.get("QUALITY_LLM_MODEL", "").strip(),
-    "max_tokens": int(os.environ.get("QUALITY_LLM_MAX_TOKENS", "4096")),
+    # Reasoning models (e.g. deepseek-flash) count reasoning tokens toward this limit.
+    "max_tokens": int(os.environ.get("QUALITY_LLM_MAX_TOKENS", "16384")),
     "timeout_seconds": float(os.environ.get("QUALITY_LLM_TIMEOUT_SECONDS", "90")),
     "daily_calls": int(os.environ.get("QUALITY_LLM_DAILY_CALLS", "60")),
 }

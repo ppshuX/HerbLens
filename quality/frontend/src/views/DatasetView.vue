@@ -83,7 +83,9 @@ async function saveDraft() {
   }
   busy.value = true;
   try {
-    draft.value = (await api.post<{ draft: Draft }>(`/drafts/${encodeURIComponent(draft.value.draft_id)}/`, { case: parsed })).draft;
+    const saved = (await api.post<{ draft: Draft }>(`/drafts/${encodeURIComponent(draft.value.draft_id)}/`, { case: parsed })).draft;
+    draft.value = saved;
+    drafts.value = drafts.value.map((d) => (d.draft_id === saved.draft_id ? saved : d));
     actionError.value = "";
   } catch (err) {
     actionError.value = errorText(err);

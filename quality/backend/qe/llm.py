@@ -157,7 +157,15 @@ def chat_json(system: str, user: str, *, purpose: str) -> dict[str, Any]:
     except (TimeoutError, OSError, json.JSONDecodeError) as exc:
         raise LLMError(f"质量分析模型调用失败：{type(exc).__name__}") from exc
     try:
-        content = payload["choices"][0]["message"]["content"]
+        choice = payload["choices"][0]
+        content = choice["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
         raise LLMError("质量分析模型响应缺少 choices[0].message.content") from exc
+    if choice.get("finish_reason") == "length":
+        # Reasoning models count reasoning tokens toward max_tokens and may leave content empty.
+        details = (payload.get("usage") or {}).get("completion_tokens_details") or {}
+        reasoning = f"，其中推理占用 {details['reasoning_tokens']}" if details.get("reasoning_tokens") else ""
+        raise LLMError(
+            f"质量分析模型输出达到 max_tokens 上限（{cfg['max_tokens']}{reasoning}）被截断，可调大 QUALITY_LLM_MAX_TOKENS。"
+        )
     return parse_json_object(content)

@@ -55,11 +55,12 @@ async function runDiagnosis() {
     created.value = resp.finding;
     mode.value = "";
     await load();
-    await refreshStatus();
   } catch (err) {
     error.value = errorText(err);
   } finally {
     busy.value = false;
+    // Failed calls also count against the daily limit.
+    await refreshStatus();
   }
 }
 
@@ -127,7 +128,7 @@ watch(
         <template v-if="preview">
           <dl class="kv">
             <dt>分析模型</dt>
-            <dd>{{ preview.llm.model }}（{{ preview.llm.local ? "本机模型" : "远端模型" }}）· 今日已用 {{ preview.llm.used_today }}/{{ preview.llm.daily_limit }} 次</dd>
+            <dd>{{ preview.llm.model }}（{{ preview.llm.local ? "本机模型" : "远端模型" }}）· 今日已用 {{ status?.llm?.used_today ?? preview.llm.used_today }}/{{ preview.llm.daily_limit }} 次</dd>
             <dt>发送内容</dt>
             <dd>
               本轮检索记录、可疑信号、知识条目目录（标题与摘要）、相关条目当前正文，共 {{ preview.payload_chars }} 字；
