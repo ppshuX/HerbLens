@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -66,6 +67,7 @@ from agent_runtime.models import (
     ConsultationArtifact,
     ObserverJob,
 )
+from agent_runtime.retrieval_trace import new_trace_id, record_convergence
 from agent_runtime.safety import (
     build_emergency_guidance_text,
     check_emergency_signals,
@@ -205,10 +207,13 @@ class MainGraphRunner:
         model_bundle: ModelBundle | None = None,
         retrieval_service: KnowledgeRetrievalService | None = None,
         skills_dir: Path | None = None,
+        trace: bool = False,
     ) -> None:
         self._explicit_model_bundle = model_bundle
         self._explicit_retrieval = retrieval_service
         self._skills_dir = Path(skills_dir or settings.SKILLS_DIR).resolve()
+        # Only formal-mode turns record retrieval traces; temporary mode keeps its no-trace promise.
+        self._trace = trace
 
     async def stream_turn(
         self,
@@ -246,6 +251,7 @@ class MainGraphRunner:
             compacted_references=set(state.precompacted_references),
             citations_collected=list(state.citations),
         )
+        deps.trace_id = new_trace_id() if self._trace else ""
 
         async def _persist_emergency_now(reason: str) -> None:
             nonlocal emergency_persisted_in_turn, updated_history
@@ -469,6 +475,7 @@ class MainGraphRunner:
             # ------------------------------------------------------------------
             if not state.active_skill:
                 deps.stage = ConsultationStage.IDLE
+                deps.trace_phase = "general"
                 general_agent = create_general_agent(bundle.effective_general_model)
                 emergency_short_circuited = False
                 new_msgs: list[ModelMessage] = []
@@ -554,7 +561,9 @@ class MainGraphRunner:
                 state.stage == ConsultationStage.STOPPED_BY_USER and wants_convergence_or_report
             )
 
+            deps.consultation_seq = state.consultation_seq
             if not skip_inquiry_for_stopped_report:
+                deps.trace_phase = "inquiry"
                 consultation_agent = create_consultation_agent(bundle.consultation_model)
                 emergency_short_circuited = False
                 new_msgs = []
@@ -665,12 +674,16 @@ class MainGraphRunner:
                     "请综合正面证据、反向证据、缺失信息与实际查阅到的专业知识依据输出严格校验的 ConvergenceAssessment。"
                 )
 
+                deps.trace_phase = "convergence"
+                citations_before_stage3 = list(deps.citations_collected)
+                stage3_started = time.perf_counter()
                 convergence_agent = create_convergence_agent(bundle.convergence_model)
                 conv_result = await convergence_agent.run(
                     convergence_prompt,
                     deps=deps,
                     model_settings=bundle.model_settings,
                 )
+                stage3_latency_ms = (time.perf_counter() - stage3_started) * 1000
 
                 # Hard Gate 3: Re-verify emergency state after Stage 3 review.
                 if deps.emergency_triggered:
@@ -696,6 +709,14 @@ class MainGraphRunner:
                 )
                 if (stop_check.is_stop_request or deps.user_stopped) and assessment.convergence_mode == "正常收束":
                     assessment = assessment.model_copy(update={"convergence_mode": "用户主动停止"})
+                record_convergence(
+                    deps,
+                    raw=conv_result.output,
+                    grounded=assessment,
+                    citations_before=citations_before_stage3,
+                    citations_after=list(deps.citations_collected),
+                    latency_ms=stage3_latency_ms,
+                )
 
                 convergence_decision = assessment.decision
                 state.convergence_json = assessment.model_dump()
@@ -1256,6 +1277,7 @@ class ChatRuntimeService:
             model_bundle=model_bundle,
             retrieval_service=retrieval_service,
             skills_dir=skills_dir,
+            trace=True,
         )
 
     async def acquire_turn_session(

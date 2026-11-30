@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,9 @@ class RetrievalResult:
     backend_name: str
     sufficient_local_hits: bool
     empty_reason: str = ""
+    # Backend-specific processing details (terms, per-candidate score and outcome, filtered-out
+    # entries) for quality tooling only; never rendered into model or user-facing text.
+    diagnostics: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

@@ -2,6 +2,11 @@
 
 from django.urls import path
 
+from agent_runtime.quality_api import (
+    quality_knowledge_view,
+    quality_meta_view,
+    quality_search_view,
+)
 from agent_runtime.views import (
     account_preferences_view,
     auth_dev_login_view,
@@ -24,4 +29,8 @@ urlpatterns = [
     path("preferences/", account_preferences_view, name="account-preferences"),
     path("chat/stream/", chat_stream_view, name="chat-stream"),
     path("chat/temporary/stream/", temporary_chat_stream_view, name="temporary-chat-stream"),
+    # Local-only internal endpoints for the Quality workbench (404 unless enabled).
+    path("internal/quality/meta/", quality_meta_view, name="quality-meta"),
+    path("internal/quality/retrieval/search/", quality_search_view, name="quality-retrieval-search"),
+    path("internal/quality/knowledge/<slug:knowledge_id>/", quality_knowledge_view, name="quality-knowledge"),
 ]

@@ -16,6 +16,11 @@ backend/db.sqlite3-shm
 backend/media/
 *.log
 
+# Quality: local retrieval traces and workbench data (may contain health information)
+backend/var/
+quality/local/
+quality/frontend/dist/
+
 # Frontend build & dependencies
 node_modules/
 frontend/dist/
