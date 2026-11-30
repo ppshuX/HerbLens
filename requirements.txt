@@ -1,2 +1,4 @@
 Django>=5.1,<7.0
 PyYAML>=6.0,<7.0
+pydantic-ai-slim[openai]==2.77.0
+uvicorn>=0.34,<1.0

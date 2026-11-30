@@ -21,9 +21,12 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "accounts.apps.AccountsConfig",
     "knowledge.apps.KnowledgeConfig",
     "agent_runtime.apps.AgentRuntimeConfig",
 ]
+
+AUTH_USER_MODEL = "accounts.Account"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -53,11 +56,15 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "herblens_backend.wsgi.application"
+ASGI_APPLICATION = "herblens_backend.asgi.application"
 
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        "OPTIONS": {
+            "timeout": 20,
+        },
     }
 }
 
@@ -78,3 +85,26 @@ KNOWLEDGE_CURATED_DIR = REPO_ROOT / "knowledge" / "curated"
 SKILLS_DIR = REPO_ROOT / "skills"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "redact_sensitive": {
+            "()": "herblens_backend.logging_filters.SensitivePayloadRedactionFilter",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "filters": ["redact_sensitive"],
+        },
+    },
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+    },
+}
