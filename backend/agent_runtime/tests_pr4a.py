@@ -27,7 +27,7 @@ from typing import Any
 from asgiref.sync import sync_to_async
 from django.contrib.sessions.models import Session as DjangoSession
 from django.core.management import call_command
-from django.test import AsyncClient, TestCase, TransactionTestCase
+from django.test import AsyncClient, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from pydantic_ai.messages import (
     ModelMessage,
@@ -971,4 +971,405 @@ class FormalDecisionProtectionAndLogHygieneTests(TestCase):
         self.assertTrue(filt.filter(record))
         self.assertNotIn("sk-livekey123456789", record.getMessage())
         self.assertIn("[REDACTED]", record.getMessage())
-        self.assertEqual(dummy_request._body, b"")
+        # Filter detaches record.request without mutating the live request._body!
+        self.assertIsNone(record.request)
+        self.assertEqual(dummy_request._body, b'{"message": "sensitive symptom text"}')
+
+
+class PR4AReviewFixRegressionTests(TransactionTestCase):
+    """Targeted regression tests for the three PR #4A code-review P2 fixes + dev session auth."""
+
+    def setUp(self) -> None:
+        seed_piman_pilot_data()
+
+    def test_p2_fix1_temporary_mode_allows_cross_turn_skill_reference_reread(self) -> None:
+        bundle = ModelBundle(
+            consultation_model=_make_branching_consultation_model(),
+            convergence_model=_make_convergence_model(),
+            report_model=_make_report_model(),
+            general_model=_make_general_chat_model(),
+        )
+
+        async def _run():
+            anon = AsyncClient()
+            baseline_sessions = await sync_to_async(ChatSession.objects.count)()
+
+            with override_runtime_dependencies(model_bundle=bundle):
+                # Turn 1: Start `inquire-tree` -> loads `interaction.md` and `inquiry-method.md`
+                r1 = await anon.post(
+                    "/api/chat/temporary/stream/",
+                    data=json.dumps(
+                        {
+                            "message": "近两周饭后胃胀，帮我开始一次中医问诊",
+                            "start_skill": "inquire-tree",
+                        }
+                    ),
+                    content_type="application/json",
+                )
+                done1 = [p for n, p in await _read_sse_response(r1) if n == "done"][0]
+                self.assertIn("inquiry-method.md", done1["loaded_references"])
+                tok1 = done1["ephemeral_token"]
+
+                # Turn 2: `inquiry-method.md` tool return is NOT in `ephemeral_token`, so re-read
+                # MUST succeed with full Markdown text while same-turn duplicate read still dedups!
+                r2 = await anon.post(
+                    "/api/chat/temporary/stream/",
+                    data=json.dumps(
+                        {
+                            "message": "测试压缩后重读",
+                            "ephemeral_token": tok1,
+                        }
+                    ),
+                    content_type="application/json",
+                )
+                ev2 = await _read_sse_response(r2)
+                text2 = "".join(p["text"] for n, p in ev2 if n == "delta")
+                self.assertIn("REREAD_AND_DEDUP_OK", text2)
+                self.assertEqual(await sync_to_async(ChatSession.objects.count)(), baseline_sessions)
+
+        asyncio.run(_run())
+
+    def test_p2_fix2_stage3_or_stage4_failure_leaves_session_and_turns_atomically_consistent(
+        self,
+    ) -> None:
+        captured_report_prompts: list[str] = []
+
+        def _crashing_convergence(_m: list[ModelMessage], _i: AgentInfo) -> ModelResponse:
+            raise RuntimeError("Simulated Stage 3 upstream timeout")
+
+        def _crashing_report(_m: list[ModelMessage], _i: AgentInfo) -> ModelResponse:
+            raise RuntimeError("Simulated Stage 4 validation/upstream failure")
+
+        async def _run():
+            client, _ = await _make_authed_client("AtomicFailureGuard")
+
+            # Turn 1 succeeds cleanly
+            good_bundle = ModelBundle(
+                consultation_model=_make_branching_consultation_model(),
+                convergence_model=_make_convergence_model(),
+                report_model=_make_report_model(captured_report_prompts=captured_report_prompts),
+                general_model=_make_general_chat_model(),
+            )
+            with override_runtime_dependencies(model_bundle=good_bundle):
+                r1 = await client.post(
+                    "/api/chat/stream/",
+                    data=json.dumps({"message": "帮我开始一次中医问诊，近两周饭后胃胀"}),
+                    content_type="application/json",
+                )
+                sid = r1["X-HerbLens-Session-Id"]
+                await _read_sse_response(r1)
+
+            snap1 = json.loads((await client.get(f"/api/sessions/{sid}/")).content.decode("utf-8"))
+            self.assertEqual(snap1["turn_count"], 1)
+            self.assertEqual(len(snap1["turns"]), 1)
+            self.assertEqual(snap1["stage"], ConsultationStage.DYNAMIC_INQUIRY)
+            msg_count_after_turn1 = snap1["message_count"]
+
+            # Turn 2a: Stage 3 crashes -> must emit `error` and leave DB cleanly at Turn 1!
+            stage3_fail_bundle = ModelBundle(
+                consultation_model=_make_branching_consultation_model(),
+                convergence_model=FunctionModel(_crashing_convergence),
+                report_model=_make_report_model(),
+            )
+            with override_runtime_dependencies(model_bundle=stage3_fail_bundle):
+                ev_s3_err = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps(
+                            {
+                                "session_id": sid,
+                                "message": "口苦大便黏滞，请生成报告",
+                                "generate_report": True,
+                            }
+                        ),
+                        content_type="application/json",
+                    )
+                )
+                self.assertTrue(any(n == "error" for n, _ in ev_s3_err))
+
+            snap_after_s3_err = json.loads(
+                (await client.get(f"/api/sessions/{sid}/")).content.decode("utf-8")
+            )
+            self.assertEqual(snap_after_s3_err["turn_count"], 1)
+            self.assertEqual(len(snap_after_s3_err["turns"]), 1)
+            self.assertEqual(snap_after_s3_err["message_count"], msg_count_after_turn1)
+            self.assertEqual(snap_after_s3_err["stage"], ConsultationStage.DYNAMIC_INQUIRY)
+            self.assertEqual(snap_after_s3_err["active_skill"], "inquire-tree")
+
+            # Turn 2b: Stage 4 crashes AFTER Stage 3 succeeds -> STILL leaves DB cleanly at Turn 1!
+            stage4_fail_bundle = ModelBundle(
+                consultation_model=_make_branching_consultation_model(),
+                convergence_model=_make_convergence_model(),
+                report_model=FunctionModel(_crashing_report),
+            )
+            with override_runtime_dependencies(model_bundle=stage4_fail_bundle):
+                ev_s4_err = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps(
+                            {
+                                "session_id": sid,
+                                "message": "口苦大便黏滞，请生成报告",
+                                "generate_report": True,
+                            }
+                        ),
+                        content_type="application/json",
+                    )
+                )
+                self.assertTrue(any(n == "error" for n, _ in ev_s4_err))
+
+            snap_after_s4_err = json.loads(
+                (await client.get(f"/api/sessions/{sid}/")).content.decode("utf-8")
+            )
+            self.assertEqual(snap_after_s4_err["turn_count"], 1)
+            self.assertEqual(len(snap_after_s4_err["turns"]), 1)
+            self.assertEqual(snap_after_s4_err["message_count"], msg_count_after_turn1)
+            self.assertEqual(snap_after_s4_err["stage"], ConsultationStage.DYNAMIC_INQUIRY)
+            self.assertEqual(snap_after_s4_err["active_skill"], "inquire-tree")
+            self.assertEqual(len(snap_after_s4_err["artifacts"]), 0)
+
+            # Turn 2c: Retry with working models -> succeeds cleanly with zero duplicated Turn 2 prompt!
+            with override_runtime_dependencies(model_bundle=good_bundle):
+                ev_retry = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps(
+                            {
+                                "session_id": sid,
+                                "message": "口苦大便黏滞，请生成报告",
+                                "generate_report": True,
+                            }
+                        ),
+                        content_type="application/json",
+                    )
+                )
+                done_retry = [p for n, p in ev_retry if n == "done"][0]
+                self.assertIsNotNone(done_retry["artifact_id"])
+
+            snap_final = json.loads((await client.get(f"/api/sessions/{sid}/")).content.decode("utf-8"))
+            self.assertEqual(snap_final["turn_count"], 2)
+            self.assertEqual(len(snap_final["turns"]), 2)
+            self.assertEqual(len(snap_final["artifacts"]), 1)
+            self.assertEqual(captured_report_prompts[-1].count("口苦大便黏滞，请生成报告"), 1)
+
+        asyncio.run(_run())
+
+    def test_p2_fix3_stopped_consultation_interleaved_chat_still_generates_clean_report(
+        self,
+    ) -> None:
+        captured_report_prompts: list[str] = []
+        bundle = ModelBundle(
+            consultation_model=_make_branching_consultation_model(),
+            convergence_model=_make_convergence_model(),
+            report_model=_make_report_model(captured_report_prompts=captured_report_prompts),
+            general_model=_make_general_chat_model(),
+        )
+
+        async def _run():
+            # ---------------- A. Formal Account Mode ----------------
+            client, _ = await _make_authed_client("StoppedDelayedReport")
+            with override_runtime_dependencies(model_bundle=bundle):
+                r1 = await client.post(
+                    "/api/chat/stream/",
+                    data=json.dumps({"message": "帮我开始一次中医问诊，近两周饭后胃胀"}),
+                    content_type="application/json",
+                )
+                sid = r1["X-HerbLens-Session-Id"]
+                await _read_sse_response(r1)
+
+                await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid, "message": "口苦、大便黏滞不爽"}),
+                        content_type="application/json",
+                    )
+                )
+
+                # Turn 3: Stop without report
+                ev_stop = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid, "message": "今天先到这里，停止问诊"}),
+                        content_type="application/json",
+                    )
+                )
+                self.assertEqual(
+                    [p for n, p in ev_stop if n == "done"][0]["stage"],
+                    ConsultationStage.STOPPED_BY_USER,
+                )
+
+                # Turn 4: Interleaved ordinary chat ("谢谢，陈皮泡水怎么样？")
+                ev_chat = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid, "message": "谢谢，陈皮泡水平时怎么喝？"}),
+                        content_type="application/json",
+                    )
+                )
+                done_chat = [p for n, p in ev_chat if n == "done"][0]
+                self.assertEqual(done_chat["mode"], "general_chat")
+                self.assertEqual(done_chat["stage"], ConsultationStage.STOPPED_BY_USER)
+
+                # Turn 5: Delayed report request -> MUST generate report & exclude Turn 4's "陈皮泡水"!
+                ev_rep = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps(
+                            {
+                                "session_id": sid,
+                                "message": "现在请帮我把刚才那次问诊生成报告",
+                                "generate_report": True,
+                            }
+                        ),
+                        content_type="application/json",
+                    )
+                )
+                rep_events = [p for n, p in ev_rep if n == "report"]
+                self.assertEqual(len(rep_events), 1)
+                done_rep = [p for n, p in ev_rep if n == "done"][0]
+                self.assertIsNotNone(done_rep["artifact_id"])
+                self.assertEqual(done_rep["stage"], ConsultationStage.REPORT_GENERATED)
+                self.assertNotIn("陈皮泡水", captured_report_prompts[-1])
+                self.assertIn("口苦、大便黏滞不爽", captured_report_prompts[-1])
+
+                # ---------------- B. Stateless Temporary Mode ----------------
+                anon = AsyncClient()
+                r_t1 = await anon.post(
+                    "/api/chat/temporary/stream/",
+                    data=json.dumps(
+                        {"message": "近两周饭后胃胀，开始中医问诊", "start_skill": "inquire-tree"}
+                    ),
+                    content_type="application/json",
+                )
+                tok = [p for n, p in await _read_sse_response(r_t1) if n == "done"][0]["ephemeral_token"]
+
+                r_t2 = await anon.post(
+                    "/api/chat/temporary/stream/",
+                    data=json.dumps({"message": "口苦、大便黏滞不爽", "ephemeral_token": tok}),
+                    content_type="application/json",
+                )
+                tok = [p for n, p in await _read_sse_response(r_t2) if n == "done"][0]["ephemeral_token"]
+
+                r_t3 = await anon.post(
+                    "/api/chat/temporary/stream/",
+                    data=json.dumps({"message": "停止问诊", "ephemeral_token": tok}),
+                    content_type="application/json",
+                )
+                tok = [p for n, p in await _read_sse_response(r_t3) if n == "done"][0]["ephemeral_token"]
+
+                r_t4 = await anon.post(
+                    "/api/chat/temporary/stream/",
+                    data=json.dumps({"message": "谢谢，陈皮泡水好喝吗？", "ephemeral_token": tok}),
+                    content_type="application/json",
+                )
+                tok = [p for n, p in await _read_sse_response(r_t4) if n == "done"][0]["ephemeral_token"]
+
+                r_t5 = await anon.post(
+                    "/api/chat/temporary/stream/",
+                    data=json.dumps(
+                        {"message": "请生成刚才问诊的报告", "ephemeral_token": tok, "generate_report": True}
+                    ),
+                    content_type="application/json",
+                )
+                ev_t5 = await _read_sse_response(r_t5)
+                self.assertEqual(len([p for n, p in ev_t5 if n == "report"]), 1)
+                self.assertNotIn("陈皮泡水", captured_report_prompts[-1])
+
+        asyncio.run(_run())
+
+    def test_dev_session_auth_endpoints_and_offer_consent_edge_cases(self) -> None:
+        bundle = ModelBundle(
+            consultation_model=_make_branching_consultation_model(),
+            convergence_model=_make_convergence_model(),
+            report_model=_make_report_model(),
+            general_model=_make_general_chat_model(),
+        )
+
+        async def _run():
+            client = AsyncClient()
+
+            # 1. Initially unauthenticated
+            s0 = json.loads((await client.get("/api/auth/session/")).content.decode("utf-8"))
+            self.assertFalse(s0["authenticated"])
+
+            # 2. With DEBUG=False, dev-login MUST return 403
+            with override_settings(DEBUG=False):
+                r_forbidden = await client.post(
+                    "/api/auth/dev-login/",
+                    data=json.dumps({}),
+                    content_type="application/json",
+                )
+                self.assertEqual(r_forbidden.status_code, 403)
+
+            # 3. With DEBUG=True, dev-login establishes Django Session Auth and reuses stable dev Account
+            with override_settings(DEBUG=True):
+                r_login1 = await client.post(
+                    "/api/auth/dev-login/",
+                    data=json.dumps({"slot": "default"}),
+                    content_type="application/json",
+                )
+                self.assertEqual(r_login1.status_code, 200)
+                acc_id_1 = json.loads(r_login1.content.decode("utf-8"))["account"]["account_id"]
+
+                s1 = json.loads((await client.get("/api/auth/session/")).content.decode("utf-8"))
+                self.assertTrue(s1["authenticated"])
+                self.assertEqual(s1["account"]["account_id"], acc_id_1)
+
+                # Test declining offer ("先不用了") AND natural affirmative clause ("好的，饭后胃胀最明显")
+                with override_runtime_dependencies(model_bundle=bundle):
+                    r_offer1 = await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"message": "我最近饭后胃胀两周"}),
+                        content_type="application/json",
+                    )
+                    sid = r_offer1["X-HerbLens-Session-Id"]
+                    await _read_sse_response(r_offer1)
+
+                    ev_decline = await _read_sse_response(
+                        await client.post(
+                            "/api/chat/stream/",
+                            data=json.dumps({"session_id": sid, "message": "先不用了，先聊聊陈皮"}),
+                            content_type="application/json",
+                        )
+                    )
+                    done_decline = [p for n, p in ev_decline if n == "done"][0]
+                    self.assertEqual(done_decline["mode"], "general_chat")
+                    self.assertEqual(done_decline["pending_skill_offer"], "")
+
+                    # Offer again -> confirm naturally with trailing symptom clause!
+                    await _read_sse_response(
+                        await client.post(
+                            "/api/chat/stream/",
+                            data=json.dumps({"session_id": sid, "message": "其实饭后胃胀还是挺明显的"}),
+                            content_type="application/json",
+                        )
+                    )
+                    ev_accept = await _read_sse_response(
+                        await client.post(
+                            "/api/chat/stream/",
+                            data=json.dumps({"session_id": sid, "message": "好的，主要是晚饭后饭后胃胀最明显"}),
+                            content_type="application/json",
+                        )
+                    )
+                    done_accept = [p for n, p in ev_accept if n == "done"][0]
+                    self.assertEqual(done_accept["mode"], "skill_consultation")
+                    self.assertEqual(done_accept["active_skill"], "inquire-tree")
+
+                # Logout clears session; logging in again with same slot restores same Account!
+                await client.post("/api/auth/logout/")
+                self.assertFalse(
+                    json.loads((await client.get("/api/auth/session/")).content.decode("utf-8"))[
+                        "authenticated"
+                    ]
+                )
+                r_login2 = await client.post(
+                    "/api/auth/dev-login/",
+                    data=json.dumps({"slot": "default"}),
+                    content_type="application/json",
+                )
+                self.assertEqual(
+                    json.loads(r_login2.content.decode("utf-8"))["account"]["account_id"],
+                    acc_id_1,
+                )
+
+        asyncio.run(_run())

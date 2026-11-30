@@ -42,6 +42,7 @@ class ChatSession(models.Model):
     stage = models.CharField(max_length=32, choices=Stage.choices, default=Stage.IDLE)
     active_consultation_seq = models.PositiveIntegerField(default=0)
     last_consultation_end_msg_idx = models.PositiveIntegerField(default=0)
+    stopped_consultation_end_msg_idx = models.PositiveIntegerField(default=0)
 
     # Full, unpruned Pydantic AI message history serialized via ModelMessagesTypeAdapter.
     messages_json = models.TextField(default="[]")

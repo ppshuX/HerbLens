@@ -62,6 +62,7 @@ herblens/
 ## 3. 正式账户模式 vs 无状态临时模式
 
 1. **正式账户模式（需已认证且 `status='active'` 的 `Account`，未认证统一返回 `401`）**：
+   - `GET /api/auth/session/`、`POST /api/auth/dev-login/`（仅 `DEBUG=True` 本地开发可用）与 `POST /api/auth/logout/`：基于标准 Django Session Auth（`sessionid`）接入开发期正式账户体验。
    - `GET / POST /api/sessions/`：按当前 `Account` 列出或创建会话（默认进入普通对话 `active_skill=""`）。
    - `GET /api/sessions/<session_id>/` 与 `GET /api/sessions/<session_id>/context/`：严格校验 `Account` 归属（跨账户访问返回 `404`），返回持久化的轮次、报告产物及带 `ContextSourceLink` 来源追溯的 `ChatContextItem`。
    - `GET / PATCH /api/preferences/`：读写当前 `Account` 的 L2 `user_instructions`。
@@ -86,7 +87,7 @@ herblens/
 
 ## 5. 当前验证状态与后续路线图
 
-- **PR #4A 自动化测试**：`accounts`、`knowledge`、`agent_runtime` 共 41 项确定性测试全部通过（0 API 费用）。
+- **PR #4A 自动化测试**：`accounts`、`knowledge`、`agent_runtime` 共 45 项确定性测试全部通过（0 API 费用）。
 - **后续分期计划**：
   1. **轻量前端 PR（Vue 3 初版）**：对接普通聊天、流式输出、Skill 提议确认、报告查看导出与临时模式。
   2. **PR #4B（长期记忆与健康档案）**：先独立实测 `SqliteMemoryStore` 兼容性，再接入普通 Memory、纵向 `ConsultationRecord`、健康授权开关与两阶段删除清理。

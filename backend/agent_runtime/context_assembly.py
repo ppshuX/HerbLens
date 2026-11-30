@@ -78,12 +78,12 @@ class AssembledContext:
             sections.append(self.l2_user_instructions)
         if self.l3_chat_instructions:
             sections.append(self.l3_chat_instructions)
+        if self.l4_skill_instructions:
+            sections.append(self.l4_skill_instructions)
         if self.l5_ordinary_memory_data:
             sections.append(self.l5_ordinary_memory_data)
         if self.l5_health_summary_data:
             sections.append(self.l5_health_summary_data)
-        if self.l4_skill_instructions:
-            sections.append(self.l4_skill_instructions)
         return "\n\n".join(sections)
 
 

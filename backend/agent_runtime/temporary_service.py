@@ -65,14 +65,17 @@ def pack_ephemeral_token(
     state: TurnExecutionState,
     verified_turns: list[dict[str, str]],
     last_consultation_end_turn_idx: int,
+    stopped_consultation_end_turn_idx: int = 0,
 ) -> str:
     """Compress and HMAC-sign verified stateless conversation state."""
     trimmed_turns = list(verified_turns)
     end_turn_idx = max(0, int(last_consultation_end_turn_idx))
+    stopped_end_turn_idx = max(0, int(stopped_consultation_end_turn_idx))
 
     while len(trimmed_turns) > MAX_EPHEMERAL_TURNS:
         trimmed_turns.pop(0)
         end_turn_idx = max(0, end_turn_idx - 1)
+        stopped_end_turn_idx = max(0, stopped_end_turn_idx - 1)
 
     while (
         len(trimmed_turns) > 1
@@ -81,6 +84,7 @@ def pack_ephemeral_token(
     ):
         trimmed_turns.pop(0)
         end_turn_idx = max(0, end_turn_idx - 1)
+        stopped_end_turn_idx = max(0, stopped_end_turn_idx - 1)
 
     envelope = {
         "v": 1,
@@ -90,6 +94,7 @@ def pack_ephemeral_token(
         "st": state.stage,
         "cs": state.consultation_seq,
         "ce": end_turn_idx,
+        "se": stopped_end_turn_idx,
         "lr": list(state.loaded_references)[:12],
         "ci": list(state.citations)[:20],
         "er": state.last_emergency_reason[:300],
@@ -98,7 +103,9 @@ def pack_ephemeral_token(
     return signing.dumps(envelope, salt=EPHEMERAL_SIGNING_SALT, compress=True)
 
 
-def unpack_ephemeral_token(token: str) -> tuple[TurnExecutionState, list[dict[str, str]], int]:
+def unpack_ephemeral_token(
+    token: str,
+) -> tuple[TurnExecutionState, list[dict[str, str]], int, int]:
     """Verify HMAC signature & timestamp of `ephemeral_token` and restore `TurnExecutionState`."""
     if len(token) > MAX_EPHEMERAL_TOKEN_CHARS:
         raise TemporaryInputValidationError(
@@ -149,6 +156,10 @@ def unpack_ephemeral_token(token: str) -> tuple[TurnExecutionState, list[dict[st
         reconstructed_messages.append(ModelResponse(parts=[TextPart(content=a_txt)]))
 
     end_turn_idx = max(0, min(int(envelope.get("ce", 0) or 0), len(verified_turns)))
+    stopped_end_turn_idx = max(0, min(int(envelope.get("se", 0) or 0), len(verified_turns)))
+    loaded_refs = [str(x) for x in (envelope.get("lr") or []) if isinstance(x, str)]
+    # Prior-turn tool returns are omitted from `turns` to keep `ephemeral_token` compact;
+    # mark `loaded_refs` as precompacted so `read_skill_reference` permits cross-turn re-reading!
     state = TurnExecutionState(
         session_id=str(envelope.get("sid") or f"tmp-{secrets.token_urlsafe(12)}"),
         active_skill=str(envelope.get("sk") or ""),
@@ -156,12 +167,14 @@ def unpack_ephemeral_token(token: str) -> tuple[TurnExecutionState, list[dict[st
         stage=str(envelope.get("st") or ConsultationStage.IDLE),
         consultation_seq=max(0, int(envelope.get("cs", 0) or 0)),
         last_consultation_end_msg_idx=end_turn_idx * 2,
+        stopped_consultation_end_msg_idx=stopped_end_turn_idx * 2,
         raw_history=reconstructed_messages,
-        loaded_references=[str(x) for x in (envelope.get("lr") or []) if isinstance(x, str)],
+        loaded_references=loaded_refs,
+        precompacted_references=set(loaded_refs),
         citations=[str(x) for x in (envelope.get("ci") or []) if isinstance(x, str)],
         last_emergency_reason=str(envelope.get("er") or ""),
     )
-    return state, verified_turns, end_turn_idx
+    return state, verified_turns, end_turn_idx, stopped_end_turn_idx
 
 
 def validate_temporary_request_body(body: dict[str, Any]) -> dict[str, Any]:
@@ -227,7 +240,7 @@ def validate_temporary_request_body(body: dict[str, Any]) -> dict[str, Any]:
             raise TemporaryInputValidationError(f"{key} must be a boolean", code="invalid_flag")
         bool_flags[key] = val
 
-    unpacked: tuple[TurnExecutionState, list[dict[str, str]], int] | None = None
+    unpacked: tuple[TurnExecutionState, list[dict[str, str]], int, int] | None = None
     if ephemeral_token is not None:
         unpacked = unpack_ephemeral_token(ephemeral_token)
 
@@ -261,15 +274,16 @@ class TemporaryChatService:
     def stream_temporary_turn(self, *, validated_request: dict[str, Any]) -> AsyncIterator[bytes]:
         unpacked = validated_request.get("unpacked")
         if unpacked is not None:
-            state, verified_turns, prev_end_turn_idx = unpacked
+            state, verified_turns, prev_end_turn_idx, prev_stopped_end_turn_idx = unpacked
         elif validated_request.get("ephemeral_token"):
-            state, verified_turns, prev_end_turn_idx = unpack_ephemeral_token(
-                validated_request["ephemeral_token"]
+            state, verified_turns, prev_end_turn_idx, prev_stopped_end_turn_idx = (
+                unpack_ephemeral_token(validated_request["ephemeral_token"])
             )
         else:
             state = TurnExecutionState(session_id=f"tmp-{secrets.token_urlsafe(12)}")
             verified_turns = []
             prev_end_turn_idx = 0
+            prev_stopped_end_turn_idx = 0
 
         initial_msg_count = len(state.raw_history)
         user_message: str = validated_request["user_message"]
@@ -281,22 +295,25 @@ class TemporaryChatService:
             _turn_mode: str,
         ) -> dict[str, Any]:
             next_turns = [*verified_turns, {"u": user_message, "a": assistant_text}]
-            # Map message-pair boundary back to turn index:
-            # - If consultation ended on this turn (`last_consultation_end_msg_idx > initial_msg_count`),
-            #   next consultation window starts AFTER this turn (`len(next_turns)`).
-            # - If a fresh explicit consultation started AT this turn (`== initial_msg_count` and > prev*2),
-            #   consultation window starts AT this turn (`len(verified_turns)`).
             if cur_state.last_consultation_end_msg_idx > initial_msg_count:
                 new_end_turn_idx = len(next_turns)
-            elif cur_state.last_consultation_end_msg_idx == initial_msg_count and initial_msg_count > prev_end_turn_idx * 2:
-                new_end_turn_idx = len(verified_turns)
+            elif cur_state.last_consultation_end_msg_idx != prev_end_turn_idx * 2:
+                new_end_turn_idx = cur_state.last_consultation_end_msg_idx // 2
             else:
                 new_end_turn_idx = prev_end_turn_idx
+
+            if cur_state.stopped_consultation_end_msg_idx == 0:
+                new_stopped_end_turn_idx = 0
+            elif cur_state.stopped_consultation_end_msg_idx > initial_msg_count:
+                new_stopped_end_turn_idx = len(next_turns)
+            else:
+                new_stopped_end_turn_idx = prev_stopped_end_turn_idx
 
             signed_token = pack_ephemeral_token(
                 state=cur_state,
                 verified_turns=next_turns,
                 last_consultation_end_turn_idx=new_end_turn_idx,
+                stopped_consultation_end_turn_idx=new_stopped_end_turn_idx,
             )
             return {
                 "temporary": True,

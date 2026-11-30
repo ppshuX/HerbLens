@@ -7,11 +7,14 @@ import re
 from typing import Any
 
 from asgiref.sync import sync_to_async
+from django.conf import settings
+from django.contrib.auth import login, logout
+from django.db import transaction
 from django.http import HttpRequest, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from pydantic import ValidationError
 
-from accounts.models import Account
+from accounts.models import Account, LoginIdentity
 from agent_runtime.conversation_service import (
     ChatRuntimeService,
     create_account_session,
@@ -37,6 +40,7 @@ from agent_runtime.temporary_service import (
 
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 _SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_DEV_SLOT_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 MAX_USER_INSTRUCTIONS_CHARS = 2000
 
 _ALLOWED_FORMAL_CHAT_KEYS = frozenset(
@@ -374,3 +378,104 @@ async def temporary_chat_stream_view(request: HttpRequest) -> StreamingHttpRespo
     response["X-Accel-Buffering"] = "no"
     response["X-HerbLens-Temporary"] = "1"
     return response
+
+
+@sync_to_async(thread_sensitive=True)
+def _get_or_create_dev_account_and_login(request: HttpRequest, *, slot: str) -> Account:
+    identifier = f"dev-{slot.lower()}@herblens.local"
+    with transaction.atomic():
+        identity = (
+            LoginIdentity.objects.select_related("account")
+            .filter(provider=LoginIdentity.Provider.EMAIL, identifier=identifier)
+            .first()
+        )
+        if identity is not None and identity.account.is_usable_account:
+            account = identity.account
+        else:
+            label = "本地体验账户" if slot.lower() == "default" else f"本地测试账户 ({slot})"
+            account = Account.objects.create_user(display_name=label)
+            if identity is not None:
+                identity.delete()
+            LoginIdentity.objects.create(
+                account=account,
+                provider=LoginIdentity.Provider.EMAIL,
+                identifier=identifier,
+            )
+    login(request, account, backend="django.contrib.auth.backends.ModelBackend")
+    return account
+
+
+async def auth_session_view(request: HttpRequest) -> JsonResponse:
+    """`GET /api/auth/session/` — Inspect current Django Session Auth status without DB writes."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET required"}, status=405)
+
+    account = await resolve_authenticated_account(request)
+    return JsonResponse(
+        {
+            "authenticated": account is not None,
+            "account": (
+                {
+                    "account_id": str(account.account_id),
+                    "display_name": account.display_name,
+                }
+                if account is not None
+                else None
+            ),
+            "dev_session_enabled": bool(settings.DEBUG),
+        },
+        json_dumps_params={"ensure_ascii": False},
+    )
+
+
+@csrf_exempt
+async def auth_dev_login_view(request: HttpRequest) -> JsonResponse:
+    """`POST /api/auth/dev-login/` — Establish standard Django Session Auth in local DEBUG mode."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=405)
+
+    if not settings.DEBUG:
+        return JsonResponse(
+            {
+                "code": "dev_login_disabled",
+                "error": "Development session bootstrap is disabled when DEBUG is False.",
+            },
+            status=403,
+        )
+
+    body, err_resp = _parse_json_object(request)
+    if err_resp is not None or body is None:
+        return err_resp  # type: ignore[return-value]
+
+    raw_slot = body.get("slot", "default")
+    if not isinstance(raw_slot, str) or not _DEV_SLOT_RE.match(raw_slot.strip()):
+        return JsonResponse({"error": "slot must be 1-32 URL-safe characters"}, status=400)
+
+    account = await _get_or_create_dev_account_and_login(request, slot=raw_slot.strip())
+    return JsonResponse(
+        {
+            "authenticated": True,
+            "account": {
+                "account_id": str(account.account_id),
+                "display_name": account.display_name,
+            },
+            "dev_session_enabled": True,
+        },
+        json_dumps_params={"ensure_ascii": False},
+    )
+
+
+@csrf_exempt
+async def auth_logout_view(request: HttpRequest) -> JsonResponse:
+    """`POST /api/auth/logout/` — Clear current Django Session Auth cookie."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=405)
+
+    await sync_to_async(logout, thread_sensitive=True)(request)
+    return JsonResponse(
+        {
+            "authenticated": False,
+            "account": None,
+            "dev_session_enabled": bool(settings.DEBUG),
+        }
+    )

@@ -172,8 +172,10 @@ class TurnExecutionState:
     stage: str = ConsultationStage.IDLE
     consultation_seq: int = 0
     last_consultation_end_msg_idx: int = 0
+    stopped_consultation_end_msg_idx: int = 0
     raw_history: list[ModelMessage] = field(default_factory=list)
     loaded_references: list[str] = field(default_factory=list)
+    precompacted_references: set[str] = field(default_factory=set)
     citations: list[str] = field(default_factory=list)
     convergence_json: dict[str, Any] | None = None
     last_emergency_reason: str = ""
@@ -183,7 +185,7 @@ class TurnExecutionState:
 
 CheckpointCallback = Callable[[TurnExecutionState, list[ModelMessage], str, bool], Awaitable[None]]
 SaveArtifactCallback = Callable[
-    [TurnExecutionState, list[ModelMessage], ConvergenceAssessment, ConsultationReport],
+    [TurnExecutionState, list[ModelMessage], ConvergenceAssessment, ConsultationReport, str],
     Awaitable[int | None],
 ]
 FinalizeTurnCallback = Callable[
@@ -240,6 +242,7 @@ class MainGraphRunner:
             user_instructions=state.user_instructions,
             active_context_items=list(state.active_context_items),
             loaded_references=list(state.loaded_references),
+            compacted_references=set(state.precompacted_references),
             citations_collected=list(state.citations),
         )
 
@@ -255,6 +258,7 @@ class MainGraphRunner:
             state.loaded_references = list(deps.loaded_references)
             state.citations = list(deps.citations_collected)
             if was_in_consultation:
+                state.stopped_consultation_end_msg_idx = 0
                 state.last_consultation_end_msg_idx = len(em_history)
             updated_history = em_history
             if on_checkpoint is not None:
@@ -367,16 +371,22 @@ class MainGraphRunner:
                     yield format_sse("done", done_payload)
                     return
 
-                # Allow generating a `用户主动停止` report right after user stopped a consultation
-                # without starting a new one.
+                # Allow generating a `用户主动停止` report for a previously user-stopped consultation
+                # even if the user had ordinary chat turns in between!
+                has_unreported_stopped = (
+                    state.consultation_seq > 0
+                    and state.stopped_consultation_end_msg_idx > state.last_consultation_end_msg_idx
+                )
                 if (
                     not triggered_skill
-                    and state.stage == ConsultationStage.STOPPED_BY_USER
+                    and (state.stage == ConsultationStage.STOPPED_BY_USER or has_unreported_stopped)
                     and state.consultation_seq > 0
                     and wants_convergence_or_report
                 ):
                     state.active_skill = "inquire-tree"
+                    state.stage = ConsultationStage.STOPPED_BY_USER
                     deps.active_skill = "inquire-tree"
+                    deps.stage = ConsultationStage.STOPPED_BY_USER
                     deps.user_stopped = True
                 elif triggered_skill:
                     await sync_to_async(load_skill, thread_sensitive=True)(
@@ -386,9 +396,14 @@ class MainGraphRunner:
                     from_pending_offer = bool(
                         state.pending_skill_offer and offer_decision == "accepted"
                     )
-                    if not from_pending_offer:
-                        # Explicit fresh trigger starts transcript window at this turn.
-                        state.last_consultation_end_msg_idx = len(state.raw_history)
+                    if not from_pending_offer or has_unreported_stopped:
+                        # Explicit fresh trigger (or replacing an unreported stopped consultation)
+                        # starts the new transcript window cleanly.
+                        if not from_pending_offer:
+                            state.last_consultation_end_msg_idx = len(state.raw_history)
+                        elif state.stopped_consultation_end_msg_idx > 0:
+                            state.last_consultation_end_msg_idx = state.stopped_consultation_end_msg_idx
+                    state.stopped_consultation_end_msg_idx = 0
                     state.consultation_seq += 1
                     state.active_skill = triggered_skill
                     state.pending_skill_offer = ""
@@ -402,6 +417,7 @@ class MainGraphRunner:
                     deps.pending_skill_offer = ""
                     deps.stage = state.stage
                     deps.loaded_references = []
+                    deps.compacted_references = set()
                     deps.citations_collected = []
                 else:
                     # Clear stale pending offer if declined or ignored on a normal chat turn.
@@ -465,10 +481,19 @@ class MainGraphRunner:
                     return
 
                 updated_history = [*state.raw_history, *new_msgs]
-                state.stage = ConsultationStage.IDLE
+                has_unreported_stopped = (
+                    state.consultation_seq > 0
+                    and state.stopped_consultation_end_msg_idx > state.last_consultation_end_msg_idx
+                )
+                state.stage = (
+                    ConsultationStage.STOPPED_BY_USER
+                    if has_unreported_stopped
+                    else ConsultationStage.IDLE
+                )
                 state.pending_skill_offer = deps.offered_skill_this_turn or ""
-                state.citations = list(deps.citations_collected)
-                state.loaded_references = list(deps.loaded_references)
+                if not has_unreported_stopped:
+                    state.citations = list(deps.citations_collected)
+                    state.loaded_references = list(deps.loaded_references)
 
                 assistant_text = "".join(assistant_chunks).strip()
                 if on_checkpoint is not None:
@@ -500,6 +525,7 @@ class MainGraphRunner:
                     "如需基于目前已收集的信息整理阶段性问诊报告，或继续其他话题，请随时告诉我。"
                 )
                 updated_history = _append_synthetic_turn(state.raw_history, user_message, stop_reply)
+                state.stopped_consultation_end_msg_idx = len(updated_history)
                 assistant_chunks.append(stop_reply)
                 if on_checkpoint is not None:
                     await on_checkpoint(state, updated_history, stop_reply, False)
@@ -573,6 +599,7 @@ class MainGraphRunner:
                     state.active_skill = ""
                     state.pending_skill_offer = ""
                     state.stage = ConsultationStage.STOPPED_BY_USER
+                    state.stopped_consultation_end_msg_idx = len(updated_history)
                 elif state.stage == ConsultationStage.OPENING:
                     state.stage = ConsultationStage.DYNAMIC_INQUIRY
                     deps.stage = state.stage
@@ -600,9 +627,14 @@ class MainGraphRunner:
 
             if should_run_convergence:
                 yield format_sse("status", {"label": "正在进行专业收束判断……"})
+                slice_end = (
+                    state.stopped_consultation_end_msg_idx
+                    if state.stopped_consultation_end_msg_idx > state.last_consultation_end_msg_idx
+                    else len(updated_history)
+                )
                 consultation_slice = (
-                    updated_history[state.last_consultation_end_msg_idx :]
-                    if state.last_consultation_end_msg_idx < len(updated_history)
+                    updated_history[state.last_consultation_end_msg_idx : slice_end]
+                    if state.last_consultation_end_msg_idx < slice_end
                     else updated_history
                 )
                 dialogue_transcript = extract_dialogue_transcript(consultation_slice)
@@ -679,7 +711,14 @@ class MainGraphRunner:
                     yield format_sse("done", done_payload)
                     return
 
-                state.stage = ConsultationStage.CONVERGENCE
+                should_generate_report = bool(
+                    generate_report or stop_check.wants_report or not request_convergence
+                )
+                state.stage = (
+                    ConsultationStage.CONVERGENCE
+                    if should_generate_report
+                    else ConsultationStage.DYNAMIC_INQUIRY
+                )
                 if on_checkpoint is not None:
                     await on_checkpoint(
                         state,
@@ -693,9 +732,6 @@ class MainGraphRunner:
                 # Upon completion, `active_skill` resets to `""` so the session
                 # seamlessly returns to ordinary chat and supports future consultations!
                 # ------------------------------------------------------------------
-                should_generate_report = bool(
-                    generate_report or stop_check.wants_report or not request_convergence
-                )
                 if should_generate_report and not deps.emergency_triggered:
                     yield format_sse("status", {"label": "正在整理问诊报告……"})
                     report_prompt = (
@@ -721,6 +757,7 @@ class MainGraphRunner:
                     state.active_skill = ""
                     state.pending_skill_offer = ""
                     state.stage = ConsultationStage.REPORT_GENERATED
+                    state.stopped_consultation_end_msg_idx = 0
                     state.last_consultation_end_msg_idx = len(updated_history)
 
                     if not "".join(assistant_chunks).strip():
@@ -734,6 +771,7 @@ class MainGraphRunner:
                             updated_history,
                             assessment,
                             report,
+                            "".join(assistant_chunks).strip(),
                         )
 
                     yield format_sse(
@@ -1030,6 +1068,7 @@ def _persist_fenced_checkpoint(
         stage=state.stage,
         active_consultation_seq=state.consultation_seq,
         last_consultation_end_msg_idx=state.last_consultation_end_msg_idx,
+        stopped_consultation_end_msg_idx=state.stopped_consultation_end_msg_idx,
         messages_json=messages_json,
         loaded_references=state.loaded_references,
         citations=state.citations,
@@ -1064,6 +1103,7 @@ def _save_fenced_consultation_artifact(
             stage=state.stage,
             active_consultation_seq=state.consultation_seq,
             last_consultation_end_msg_idx=state.last_consultation_end_msg_idx,
+            stopped_consultation_end_msg_idx=state.stopped_consultation_end_msg_idx,
             messages_json=messages_json,
             loaded_references=state.loaded_references,
             citations=state.citations,
@@ -1099,8 +1139,9 @@ def _commit_fenced_turn_and_enqueue_observer(
     attachments_meta: list[dict[str, Any]],
     assistant_text: str,
     turn_mode: str,
+    artifact_pair: tuple[ConvergenceAssessment, ConsultationReport] | None = None,
 ) -> dict[str, Any]:
-    """Atomically commit ChatSession + ChatTurn + pending ObserverJob under lock_token fencing."""
+    """Atomically commit ChatSession (+ optional ConsultationArtifact) + ChatTurn + ObserverJob."""
     with transaction.atomic():
         session = (
             ChatSession.objects.select_for_update()
@@ -1112,6 +1153,9 @@ def _commit_fenced_turn_and_enqueue_observer(
 
         next_seq = session.turn_count + 1
         title_value = session.title or user_message.strip()[:60]
+        conv_payload = (
+            artifact_pair[0].model_dump() if artifact_pair is not None else state.convergence_json
+        )
 
         updated = ChatSession.objects.filter(
             pk=session.pk,
@@ -1123,10 +1167,11 @@ def _commit_fenced_turn_and_enqueue_observer(
             stage=state.stage,
             active_consultation_seq=state.consultation_seq,
             last_consultation_end_msg_idx=state.last_consultation_end_msg_idx,
+            stopped_consultation_end_msg_idx=state.stopped_consultation_end_msg_idx,
             messages_json=messages_json,
             loaded_references=state.loaded_references,
             citations=state.citations,
-            convergence_json=state.convergence_json,
+            convergence_json=conv_payload,
             last_emergency_reason=state.last_emergency_reason,
             turn_count=next_seq,
             version=F("version") + 1,
@@ -1134,6 +1179,20 @@ def _commit_fenced_turn_and_enqueue_observer(
         )
         if updated == 0:
             raise SessionLockLostError(f"Lock token lost while updating session {session_id!r}.")
+
+        created_artifact_id: int | None = None
+        if artifact_pair is not None:
+            assessment_obj, report_obj = artifact_pair
+            artifact = ConsultationArtifact.objects.create(
+                session=session,
+                account=account,
+                consultation_seq=max(1, state.consultation_seq),
+                convergence_mode=report_obj.convergence_mode,
+                convergence_json=assessment_obj.model_dump(),
+                report_json=report_obj.model_dump(),
+                report_markdown=report_obj.to_markdown(),
+            )
+            created_artifact_id = int(artifact.pk)
 
         turn = ChatTurn.objects.create(
             turn_id=_generate_turn_id(),
@@ -1153,11 +1212,14 @@ def _commit_fenced_turn_and_enqueue_observer(
             turn_seq=next_seq,
             status=ObserverJob.Status.PENDING,
         )
-        return {
+        result: dict[str, Any] = {
             "turn_id": turn.turn_id,
             "turn_seq": turn.seq,
             "observer_job_id": job.job_id,
         }
+        if created_artifact_id is not None:
+            result["artifact_id"] = created_artifact_id
+        return result
 
 
 class ChatRuntimeService:
@@ -1226,6 +1288,7 @@ class ChatRuntimeService:
             stage=session.stage,
             consultation_seq=session.active_consultation_seq,
             last_consultation_end_msg_idx=session.last_consultation_end_msg_idx,
+            stopped_consultation_end_msg_idx=session.stopped_consultation_end_msg_idx,
             raw_history=deserialize_messages(session.messages_json),
             loaded_references=list(session.loaded_references or []),
             citations=list(session.citations or []),
@@ -1242,28 +1305,20 @@ class ChatRuntimeService:
             is_emergency: bool,
         ) -> None:
             nonlocal committed_turn_meta
-            serialized = serialize_messages(history)
+            # Only emergency interrupts commit mid-turn (atomically writing ChatSession + ChatTurn +
+            # ObserverJob so crashes/disconnects never lose emergency state). Non-emergency steps
+            # commit atomically at turn completion so Stage 3/4 errors never leave half-written state!
             if is_emergency and committed_turn_meta is None:
-                # Immediately commit session + ChatTurn + ObserverJob inside emergency tool/gate
-                # so subsequent model crash or disconnect NEVER loses emergency state or turn log!
                 committed_turn_meta = await _commit_fenced_turn_and_enqueue_observer(
                     session_id=session_id,
                     account=account,
                     lock_token=lock_token,
                     state=cur_state,
-                    messages_json=serialized,
+                    messages_json=serialize_messages(history),
                     user_message=user_message,
                     attachments_meta=clean_attachments,
                     assistant_text=assistant_text,
                     turn_mode="emergency_interrupt",
-                )
-            else:
-                await _persist_fenced_checkpoint(
-                    session_id=session_id,
-                    account=account,
-                    lock_token=lock_token,
-                    state=cur_state,
-                    messages_json=serialized,
                 )
 
         async def _on_save_artifact(
@@ -1271,16 +1326,22 @@ class ChatRuntimeService:
             history: list[ModelMessage],
             assessment: ConvergenceAssessment,
             report: ConsultationReport,
+            assistant_text: str,
         ) -> int | None:
-            return await _save_fenced_consultation_artifact(
+            nonlocal committed_turn_meta
+            committed_turn_meta = await _commit_fenced_turn_and_enqueue_observer(
                 session_id=session_id,
                 account=account,
                 lock_token=lock_token,
                 state=cur_state,
                 messages_json=serialize_messages(history),
-                assessment=assessment,
-                report=report,
+                user_message=user_message,
+                attachments_meta=clean_attachments,
+                assistant_text=assistant_text,
+                turn_mode="skill_consultation",
+                artifact_pair=(assessment, report),
             )
+            return committed_turn_meta.get("artifact_id")
 
         async def _on_finalize_turn(
             cur_state: TurnExecutionState,
@@ -1290,7 +1351,7 @@ class ChatRuntimeService:
         ) -> dict[str, Any]:
             nonlocal committed_turn_meta
             if committed_turn_meta is not None:
-                return dict(committed_turn_meta)
+                return {k: v for k, v in committed_turn_meta.items() if k != "artifact_id"}
             committed_turn_meta = await _commit_fenced_turn_and_enqueue_observer(
                 session_id=session_id,
                 account=account,
