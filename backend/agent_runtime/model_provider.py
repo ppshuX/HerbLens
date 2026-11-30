@@ -47,7 +47,7 @@ class LLMConfig:
     convergence_model: str = ""
     report_model: str = ""
     observer_model: str = ""
-    max_tokens: int = 4096
+    max_tokens: int = 8192
     timeout_seconds: float = 60.0
     temperature: float = 0.2
     thinking_budget: int | None = None
@@ -68,7 +68,7 @@ class LLMConfig:
         report_model = _get("HERBLENS_LLM_REPORT_MODEL")
         observer_model = _get("HERBLENS_LLM_OBSERVER_MODEL") or _get("HERBLENS_OBSERVER_MODEL")
 
-        max_tokens_raw = _get("HERBLENS_LLM_MAX_TOKENS", "4096")
+        max_tokens_raw = _get("HERBLENS_LLM_MAX_TOKENS", "8192")
         timeout_raw = _get("HERBLENS_LLM_TIMEOUT_SECONDS", "60")
         temp_raw = _get("HERBLENS_LLM_TEMPERATURE", "0.2")
         thinking_raw = _get("HERBLENS_LLM_THINKING_BUDGET")
