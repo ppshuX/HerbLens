@@ -281,15 +281,6 @@ class SyndromeAnalysisSection(BaseModel):
     tendency_conclusion: str = Field(description="7. 倾向性结论")
 
 
-def _extract_source_title(label: str) -> str:
-    clean = (label or "").strip()
-    if "（" in clean:
-        clean = clean.split("（", 1)[0].strip()
-    if "(" in clean:
-        clean = clean.split("(", 1)[0].strip()
-    return clean
-
-
 def ground_convergence_assessment(
     assessment: ConvergenceAssessment,
     retrieved_citations: Sequence[str],
@@ -299,52 +290,39 @@ def ground_convergence_assessment(
     Invariants:
     1. Every reference in `professional_references` MUST trace back to an actually retrieved
        source in `retrieved_citations`; unconsulted / fabricated references are stripped.
-    2. When zero professional references were actually retrieved in the session,
+    2. When no cited reference matches the retrieved evidence,
        `professional_references` is forced to `[]`, an explicit lack-of-reference limitation is
        recorded, and no candidate may claim `倾向性相对明确`.
     """
-    canonical_retrieved = [c.strip() for c in retrieved_citations if c and c.strip()]
-    retrieved_by_exact = {c: c for c in canonical_retrieved}
-    retrieved_titles: list[tuple[str, str]] = [
-        (_extract_source_title(c), c) for c in canonical_retrieved if _extract_source_title(c)
-    ]
-
-    grounded_refs: list[str] = []
-    if canonical_retrieved:
-        for ref in assessment.professional_references:
-            candidate = (ref or "").strip()
-            if not candidate:
-                continue
-            matched: str | None = None
-            if candidate in retrieved_by_exact:
-                matched = retrieved_by_exact[candidate]
-            else:
-                ref_title = _extract_source_title(candidate)
-                for src_title, canonical in retrieved_titles:
-                    if ref_title and (ref_title == src_title or src_title in candidate or candidate in canonical):
-                        matched = canonical
-                        break
-            if matched and matched not in grounded_refs:
-                grounded_refs.append(matched)
+    available = {label.strip() for label in retrieved_citations if label}
+    grounded_refs = list(dict.fromkeys(
+        ref.strip() for ref in assessment.professional_references if ref.strip() in available
+    ))
+    if grounded_refs:
+        return assessment.model_copy(update={"professional_references": grounded_refs})
 
     limitations = list(assessment.limitations)
-    candidates = list(assessment.candidate_directions)
 
-    if not canonical_retrieved:
-        grounded_refs = []
-        if not any("未实际查阅" in item or "缺乏直接专业出处" in item for item in limitations):
-            limitations.append(NO_VERIFIED_SOURCES_LIMITATION)
-        # Per diagnosis-method.md §6, "倾向性相对明确" requires verified professional evidence.
-        candidates = [
-            cand.model_copy(update={"tendency_level": "存在一定倾向，但依据有限"})
-            if cand.tendency_level == "倾向性相对明确"
-            else cand
-            for cand in candidates
-        ]
+    limitation = (
+        "本次判断缺乏能与已查阅资料的版本和位置对应的直接出处。"
+        if available else NO_VERIFIED_SOURCES_LIMITATION
+    )
+    if limitation not in limitations:
+        limitations.append(limitation)
+    candidates = [
+        cand.model_copy(update={"tendency_level": "存在一定倾向，但依据有限"})
+        if cand.tendency_level == "倾向性相对明确"
+        else cand
+        for cand in assessment.candidate_directions
+    ]
 
     return assessment.model_copy(
         update={
-            "professional_references": grounded_refs,
+            "decision": "limited_convergence" if assessment.decision == "normal_convergence" else assessment.decision,
+            "convergence_mode": "有限收束" if assessment.convergence_mode == "正常收束" else assessment.convergence_mode,
+            "professional_references": [],
+            "tendency_conclusion": "缺乏可核对的直接专业依据，暂不能形成可靠倾向。",
+            "comprehensive_analysis": "已记录本次问诊事实，现有专业依据不足以支持明确的辨证分析。",
             "limitations": limitations,
             "candidate_directions": candidates,
         }

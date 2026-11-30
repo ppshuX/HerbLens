@@ -11,7 +11,7 @@ from django.conf import settings
 from django.contrib.auth import login, logout
 from django.db import transaction
 from django.http import HttpRequest, JsonResponse, StreamingHttpResponse
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from pydantic import ValidationError
 
 from accounts.models import Account, LoginIdentity
@@ -93,7 +93,6 @@ async def resolve_authenticated_account(request: HttpRequest) -> Account | None:
     return user
 
 
-@csrf_exempt
 async def sessions_collection_view(request: HttpRequest) -> JsonResponse:
     """`GET / POST /api/sessions/` — Account-authenticated session listing and creation."""
     account = await resolve_authenticated_account(request)
@@ -191,7 +190,6 @@ async def session_context_view(request: HttpRequest, session_id: str) -> JsonRes
     return JsonResponse(ctx_snapshot, json_dumps_params={"ensure_ascii": False})
 
 
-@csrf_exempt
 async def account_preferences_view(request: HttpRequest) -> JsonResponse:
     """`GET / PATCH / PUT /api/preferences/` — Manage Account L2 `user_instructions`."""
     account = await resolve_authenticated_account(request)
@@ -235,7 +233,6 @@ async def account_preferences_view(request: HttpRequest) -> JsonResponse:
     return JsonResponse(prefs, json_dumps_params={"ensure_ascii": False})
 
 
-@csrf_exempt
 async def chat_stream_view(request: HttpRequest) -> StreamingHttpResponse | JsonResponse:
     """`POST /api/chat/stream/` — Account-authenticated persistent Main Graph SSE endpoint."""
     if request.method != "POST":
@@ -405,6 +402,7 @@ def _get_or_create_dev_account_and_login(request: HttpRequest, *, slot: str) -> 
     return account
 
 
+@ensure_csrf_cookie
 async def auth_session_view(request: HttpRequest) -> JsonResponse:
     """`GET /api/auth/session/` — Inspect current Django Session Auth status without DB writes."""
     if request.method != "GET":
@@ -428,7 +426,6 @@ async def auth_session_view(request: HttpRequest) -> JsonResponse:
     )
 
 
-@csrf_exempt
 async def auth_dev_login_view(request: HttpRequest) -> JsonResponse:
     """`POST /api/auth/dev-login/` — Establish standard Django Session Auth in local DEBUG mode."""
     if request.method != "POST":
@@ -465,7 +462,6 @@ async def auth_dev_login_view(request: HttpRequest) -> JsonResponse:
     )
 
 
-@csrf_exempt
 async def auth_logout_view(request: HttpRequest) -> JsonResponse:
     """`POST /api/auth/logout/` — Clear current Django Session Auth cookie."""
     if request.method != "POST":

@@ -174,6 +174,7 @@ class TurnExecutionState:
     last_consultation_end_msg_idx: int = 0
     stopped_consultation_end_msg_idx: int = 0
     raw_history: list[ModelMessage] = field(default_factory=list)
+    requires_local_model: bool = False
     loaded_references: list[str] = field(default_factory=list)
     precompacted_references: set[str] = field(default_factory=set)
     citations: list[str] = field(default_factory=list)
@@ -265,6 +266,10 @@ class MainGraphRunner:
                 await on_checkpoint(state, em_history, guidance, True)
             emergency_persisted_in_turn = True
 
+        def bind_local_model() -> None:
+            state.requires_local_model = True
+
+        deps.on_local_fulltext_read = bind_local_model
         deps.on_emergency_persist = _persist_emergency_now
 
         async def _build_done_payload(
@@ -326,7 +331,7 @@ class MainGraphRunner:
                 explicit_generate_report=generate_report,
             )
             wants_convergence_or_report = bool(
-                request_convergence or generate_report or stop_check.wants_report
+                not stop_check.refuses_report and (request_convergence or stop_check.wants_report)
             )
 
             # ------------------------------------------------------------------
@@ -424,7 +429,39 @@ class MainGraphRunner:
                     if state.pending_skill_offer and offer_decision in {"declined", "unrelated"}:
                         state.pending_skill_offer = ""
 
+            # User explicitly stops routine consultation WITHOUT asking for a report ->
+            # exit `active_skill` cleanly so subsequent casual chat goes to `GeneralAgent`.
+            if state.active_skill and stop_check.is_stop_request and not wants_convergence_or_report:
+                deps.user_stopped = True
+                deps.user_stop_reason = stop_check.reason
+                state.active_skill = ""
+                state.pending_skill_offer = ""
+                state.stage = ConsultationStage.STOPPED_BY_USER
+                stop_reply = (
+                    "好的，已按您的要求立即停止本次中医问诊，我们已回到普通对话。"
+                    "如需基于目前已收集的信息整理阶段性问诊报告，或继续其他话题，请随时告诉我。"
+                )
+                updated_history = _append_synthetic_turn(state.raw_history, user_message, stop_reply)
+                state.stopped_consultation_end_msg_idx = len(updated_history)
+                assistant_chunks.append(stop_reply)
+                if on_checkpoint is not None:
+                    await on_checkpoint(state, updated_history, stop_reply, False)
+                yield format_sse("delta", {"text": stop_reply})
+                done_payload = await _build_done_payload(
+                    turn_mode="skill_consultation",
+                    emergency_triggered=False,
+                    user_stopped=True,
+                )
+                yield format_sse("done", done_payload)
+                return
+
             bundle = resolve_active_model_bundle(self._explicit_model_bundle)
+            if state.requires_local_model and bundle.is_remote_model:
+                yield format_sse("error", {
+                    "code": "local_model_required",
+                    "message": "本会话的资料仅限本地模型使用，请切回本地模型或新建会话。",
+                })
+                return
             deps.allow_authorized_local_fulltext = not bundle.is_remote_model
 
             # ------------------------------------------------------------------
@@ -510,33 +547,8 @@ class MainGraphRunner:
             # ------------------------------------------------------------------
             # Branch B: Active Skill Consultation (`state.active_skill == "inquire-tree"`)
             # ------------------------------------------------------------------
+            deps.report_declined = stop_check.refuses_report
             deps.concluding_this_turn = wants_convergence_or_report
-
-            # User explicitly stops routine consultation WITHOUT asking for a report ->
-            # exit `active_skill` cleanly so subsequent casual chat goes to `GeneralAgent`.
-            if stop_check.is_stop_request and not wants_convergence_or_report:
-                deps.user_stopped = True
-                deps.user_stop_reason = stop_check.reason
-                state.active_skill = ""
-                state.pending_skill_offer = ""
-                state.stage = ConsultationStage.STOPPED_BY_USER
-                stop_reply = (
-                    "好的，已按您的要求立即停止本次中医问诊，我们已回到普通对话。"
-                    "如需基于目前已收集的信息整理阶段性问诊报告，或继续其他话题，请随时告诉我。"
-                )
-                updated_history = _append_synthetic_turn(state.raw_history, user_message, stop_reply)
-                state.stopped_consultation_end_msg_idx = len(updated_history)
-                assistant_chunks.append(stop_reply)
-                if on_checkpoint is not None:
-                    await on_checkpoint(state, updated_history, stop_reply, False)
-                yield format_sse("delta", {"text": stop_reply})
-                done_payload = await _build_done_payload(
-                    turn_mode="skill_consultation",
-                    emergency_triggered=False,
-                    user_stopped=True,
-                )
-                yield format_sse("done", done_payload)
-                return
 
             skip_inquiry_for_stopped_report = (
                 state.stage == ConsultationStage.STOPPED_BY_USER and wants_convergence_or_report
@@ -621,7 +633,9 @@ class MainGraphRunner:
             # ------------------------------------------------------------------
             # Stage 3: Independent Convergence Assessment (`diagnosis-method.md`)
             # ------------------------------------------------------------------
-            should_run_convergence = bool(wants_convergence_or_report or deps.ready_for_convergence)
+            should_run_convergence = not stop_check.refuses_report and (
+                wants_convergence_or_report or deps.ready_for_convergence
+            )
             artifact_id: int | None = None
             convergence_decision: str | None = None
 
@@ -637,6 +651,9 @@ class MainGraphRunner:
                     if state.last_consultation_end_msg_idx < slice_end
                     else updated_history
                 )
+                if skip_inquiry_for_stopped_report and slice_end < len(updated_history):
+                    # Include corrections in the report request, excluding intervening general chat.
+                    consultation_slice = [*consultation_slice, ModelRequest(parts=[UserPromptPart(content=user_message)])]
                 dialogue_transcript = extract_dialogue_transcript(consultation_slice)
                 user_forced_stop = bool(stop_check.is_stop_request or deps.user_stopped or force_report)
 
@@ -1069,6 +1086,7 @@ def _persist_fenced_checkpoint(
         active_consultation_seq=state.consultation_seq,
         last_consultation_end_msg_idx=state.last_consultation_end_msg_idx,
         stopped_consultation_end_msg_idx=state.stopped_consultation_end_msg_idx,
+        requires_local_model=state.requires_local_model,
         messages_json=messages_json,
         loaded_references=state.loaded_references,
         citations=state.citations,
@@ -1104,6 +1122,7 @@ def _save_fenced_consultation_artifact(
             active_consultation_seq=state.consultation_seq,
             last_consultation_end_msg_idx=state.last_consultation_end_msg_idx,
             stopped_consultation_end_msg_idx=state.stopped_consultation_end_msg_idx,
+            requires_local_model=state.requires_local_model,
             messages_json=messages_json,
             loaded_references=state.loaded_references,
             citations=state.citations,
@@ -1168,6 +1187,7 @@ def _commit_fenced_turn_and_enqueue_observer(
             active_consultation_seq=state.consultation_seq,
             last_consultation_end_msg_idx=state.last_consultation_end_msg_idx,
             stopped_consultation_end_msg_idx=state.stopped_consultation_end_msg_idx,
+            requires_local_model=state.requires_local_model,
             messages_json=messages_json,
             loaded_references=state.loaded_references,
             citations=state.citations,
@@ -1289,6 +1309,7 @@ class ChatRuntimeService:
             consultation_seq=session.active_consultation_seq,
             last_consultation_end_msg_idx=session.last_consultation_end_msg_idx,
             stopped_consultation_end_msg_idx=session.stopped_consultation_end_msg_idx,
+            requires_local_model=session.requires_local_model,
             raw_history=deserialize_messages(session.messages_json),
             loaded_references=list(session.loaded_references or []),
             citations=list(session.citations or []),

@@ -56,6 +56,7 @@ def create_convergence_agent(model: Model) -> Agent[HerbLensDeps, ConvergenceAss
             "【知识检索与证据约束】\n"
             f"- 当前 Skill 本地知识主题：{topics}\n"
             f"- 前序检索命中的候选出处（仅采信与本次表现真正相关的条目，不机械照抄）：{citations}\n"
+            "- professional_references 逐条照录实际使用的完整出处标签，保留版本和定位。\n"
             "- 不能仅凭模型记忆完成鉴别：如涉及本地主题或尚缺关键证候鉴别依据，请调用 search_shared_knowledge / get_knowledge / get_source_document 核验。\n"
             "- 检索命中不等于证据充分；若本地未命中或依据不足，须在 limitations 中如实说明，不得编造来源或强行得出确定证型。\n"
             "- 区分明确否认、未询问、未注意与未取得；严禁把未询问或未知当作阴性证据。\n"

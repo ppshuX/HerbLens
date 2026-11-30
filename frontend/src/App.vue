@@ -151,7 +151,12 @@ async function handleDevLogin(): Promise<void> {
 }
 
 async function handleLogout(): Promise<void> {
-  await logoutAuthSession();
+  try {
+    await logoutAuthSession();
+  } catch (err) {
+    authError.value = err instanceof Error ? err.message : "退出失败，请重试。";
+    return;
+  }
   authenticated.value = false;
   currentAccount.value = null;
   sessions.value = [];

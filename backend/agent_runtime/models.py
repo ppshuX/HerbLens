@@ -46,6 +46,7 @@ class ChatSession(models.Model):
 
     # Full, unpruned Pydantic AI message history serialized via ModelMessagesTypeAdapter.
     messages_json = models.TextField(default="[]")
+    requires_local_model = models.BooleanField(default=False)
 
     # Consultation-scoped working state (reset at the start of each new consultation).
     loaded_references = models.JSONField(default=list, blank=True)

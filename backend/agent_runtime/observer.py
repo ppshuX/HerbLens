@@ -370,6 +370,8 @@ def _load_job_observation_inputs(job_pk: int) -> tuple[ObserverJob, str]:
         prior_turns=prior_turns,
         target_turn=job.target_turn,
     )
+    # Refresh after reading all inputs so newer context cannot escape its session restriction.
+    job.session.refresh_from_db(fields=["requires_local_model"])
     return job, prompt
 
 
@@ -478,16 +480,20 @@ class ObserverWorker:
         self._explicit_observer_model = observer_model
         self._stale_seconds = stale_seconds
 
-    def _resolve_model(self) -> tuple[Model, object]:
+    def _resolve_model(self) -> tuple[Model, object, bool]:
         if self._explicit_observer_model is not None:
-            return self._explicit_observer_model, None
+            return self._explicit_observer_model, None, True
         bundle = resolve_active_model_bundle()
-        return bundle.effective_observer_model, bundle.model_settings
+        return bundle.effective_observer_model, bundle.model_settings, bundle.is_remote_model
 
     async def process_one_claimed(self, job: ObserverJob, worker_token: str) -> ObserverJob | None:
         try:
-            _, prompt = await _load_job_observation_inputs(job.pk)
-            model, model_settings = self._resolve_model()
+            loaded_job, prompt = await _load_job_observation_inputs(job.pk)
+            model, model_settings, is_remote = self._resolve_model()
+            if loaded_job.session.requires_local_model and is_remote:
+                return await _commit_observer_job_success(
+                    job_pk=job.pk, worker_token=worker_token, output=ObserverOutput()
+                )
             agent = create_observer_agent(model)
             run_result = await agent.run(prompt, model_settings=model_settings)  # type: ignore[arg-type]
             return await _commit_observer_job_success(

@@ -52,7 +52,9 @@ from agent_runtime.model_provider import (
     ModelBundle,
     build_model_from_config,
 )
-from agent_runtime.models import ChatSession, ConsultationArtifact
+from agent_runtime.models import ChatSession, ConsultationArtifact, ObserverJob
+from agent_runtime.observer import ObserverWorker
+from agent_runtime.temporary_service import TemporaryChatService, validate_temporary_request_body
 from agent_runtime.safety import check_emergency_signals, check_user_stop_intent
 from agent_runtime.schemas import (
     ConsultationReport,
@@ -239,6 +241,9 @@ def _make_branching_consultation_model(
             return
 
         # Refusal of report / continue inquiry
+        if "先别生成报告" in latest_user and "signal_ready_for_convergence" not in tool_returns:
+            yield {0: DeltaToolCall(name="signal_ready_for_convergence", json_args='{"reason":"fixture"}')}
+            return
         if "先别生成报告" in latest_user or "不想结束问诊" in latest_user:
             yield "好的，暂不生成报告，我们继续问诊：请问您近期睡眠与情志如何？"
             return
@@ -279,7 +284,7 @@ def _make_convergence_model(
                 pending_items=["缺少寒热及大便频次", "缺少实际舌脉资料"],
                 comprehensive_analysis="已有湿热倾向线索，但仍存在可向用户追问的关键寒热鉴别缺口，建议返回阶段 2 补充提问。",
                 candidate_directions=[],
-                professional_references=["痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）"],
+                professional_references=["痞满中医诊疗专家共识（2023） · 2024, 32(5):363-369 · §3.1–§3.7 pp.364–365 · doc-piman-consensus-2023"],
                 limitations=["重要可取得信息尚待核实"],
                 tendency_conclusion="暂需补充关键问诊信息后再作最终收束。",
             )
@@ -302,7 +307,7 @@ def _make_convergence_model(
                     }
                 ],
                 professional_references=[
-                    "痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）",
+                    "痞满中医诊疗专家共识（2023） · 2024, 32(5):363-369 · §3.1–§3.7 pp.364–365 · doc-piman-consensus-2023",
                     "从未查阅的伪造专家共识（2099）",
                 ],
                 limitations=["线上无法望闻切诊"],
@@ -326,7 +331,7 @@ def _make_convergence_model(
                         "counter_evidence": ["未核实实际舌苔厚腻与脉滑", "未排除急性胃黏膜病变"],
                     }
                 ],
-                professional_references=["痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）"],
+                professional_references=["痞满中医诊疗专家共识（2023） · 2024, 32(5):363-369 · §3.1–§3.7 pp.364–365 · doc-piman-consensus-2023"],
                 limitations=["线上无法完成望诊、闻诊、切诊与胃镜检查"],
                 tendency_conclusion="存在一定饮食内停倾向，但四诊依据有限，仅供健康参考，不构成临床确诊。",
             )
@@ -354,8 +359,8 @@ def _make_convergence_model(
                 },
             ],
             professional_references=[
-                "痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）",
-                "功能性消化不良中西医结合诊疗专家共识（§6.1–§6.5 pp.1006–1007）",
+                "痞满中医诊疗专家共识（2023） · 2024, 32(5):363-369 · §3.1–§3.7 pp.364–365 · doc-piman-consensus-2023",
+                "功能性消化不良中西医结合诊疗专家共识 · T/CAIM 003—2025 / 期刊版 2025, 33(11):1004-1015 · §6.1–§6.5 pp.1006–1007 · doc-fd-caim-2025",
                 "从未查阅的伪造指南（2029）",
             ],
             limitations=["线上无法完成望舌、切脉及按诊", "仅作健康信息参考，不构成临床确诊"],
@@ -538,7 +543,7 @@ class UnitConfigSafetyAndHistoryTests(TestCase):
                 }
             ],
             professional_references=[
-                "痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）",
+                "痞满中医诊疗专家共识（2023） · 2024, 32(5):363-369 · §3.1–§3.7 pp.364–365 · doc-piman-consensus-2023",
                 "未查阅的伪造文献（2099）",
             ],
             limitations=["缺舌脉"],
@@ -551,14 +556,24 @@ class UnitConfigSafetyAndHistoryTests(TestCase):
         self.assertTrue(any("未实际查阅" in lim for lim in grounded_empty.limitations))
         self.assertEqual(grounded_empty.candidate_directions[0].tendency_level, "存在一定倾向，但依据有限")
 
+        self.assertNotIn("倾向性相对明确", grounded_empty.tendency_conclusion)
+        for mismatched in ("痞满中医诊疗专家共识（2015）（p.1）", "未查阅的另一本书"):
+            assessment = raw.model_copy(update={
+                "professional_references": [mismatched], "tendency_conclusion": "倾向性相对明确",
+            })
+            result = ground_convergence_assessment(assessment, [raw.professional_references[0]])
+            self.assertEqual(result.professional_references, [])
+            self.assertNotIn("倾向性相对明确", result.tendency_conclusion)
+            self.assertNotEqual(result.candidate_directions[0].tendency_level, "倾向性相对明确")
+
         # Case 2: Only one real citation retrieved -> keep real citation, strip fabricated one
         grounded_partial = ground_convergence_assessment(
             raw,
-            ["痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）"],
+            ["痞满中医诊疗专家共识（2023） · 2024, 32(5):363-369 · §3.1–§3.7 pp.364–365 · doc-piman-consensus-2023"],
         )
         self.assertEqual(
             grounded_partial.professional_references,
-            ["痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）"],
+            ["痞满中医诊疗专家共识（2023） · 2024, 32(5):363-369 · §3.1–§3.7 pp.364–365 · doc-piman-consensus-2023"],
         )
 
     def test_history_processor_compacts_prior_turn_without_mutating_original_and_transcript_is_honest(self) -> None:
@@ -1069,14 +1084,13 @@ class EndToEndPydanticAIRuntimeTests(TransactionTestCase):
                 async def _run():
                     acc = await sync_to_async(Account.objects.create_user)()
                     # 1. Remote model MUST NOT receive authorized_local fulltext!
-                    remote_svc = ConsultationService(
-                        model_bundle=ModelBundle(
-                            consultation_model=_make_doc_reader_model("doc-auth-local-policy"),
-                            convergence_model=_make_convergence_model(),
-                            report_model=_make_report_model(),
-                            is_remote_model=True,
-                        )
+                    remote_bundle = ModelBundle(
+                        consultation_model=_make_doc_reader_model("doc-auth-local-policy"),
+                        convergence_model=_make_convergence_model(),
+                        report_model=_make_report_model(),
+                        is_remote_model=True,
                     )
+                    remote_svc = ConsultationService(model_bundle=remote_bundle)
                     s1, t1, _, _ = await remote_svc.acquire_turn_session(account=acc, initial_skill="inquire-tree")
                     chunks1 = [c async for c in remote_svc.stream_turn(account=acc, session=s1, lock_token=t1, user_message="查原文")]
                     out1 = b"".join(chunks1).decode("utf-8")
@@ -1097,17 +1111,39 @@ class EndToEndPydanticAIRuntimeTests(TransactionTestCase):
                     self.assertIn(public_phrase, b"".join(chunks2).decode("utf-8"))
 
                     # 3. Local model MAY read authorized_local fulltext
-                    local_svc = ConsultationService(
-                        model_bundle=ModelBundle(
-                            consultation_model=_make_doc_reader_model("doc-auth-local-policy"),
-                            convergence_model=_make_convergence_model(),
-                            report_model=_make_report_model(),
-                            is_remote_model=False,
-                        )
+                    local_bundle = ModelBundle(
+                        consultation_model=_make_doc_reader_model("doc-auth-local-policy"),
+                        convergence_model=_make_convergence_model(),
+                        report_model=_make_report_model(),
+                        is_remote_model=False,
                     )
+                    local_svc = ConsultationService(model_bundle=local_bundle)
                     s3, t3, _, _ = await local_svc.acquire_turn_session(account=acc, initial_skill="inquire-tree")
                     chunks3 = [c async for c in local_svc.stream_turn(account=acc, session=s3, lock_token=t3, user_message="查原文")]
                     self.assertIn(secret_local_phrase, b"".join(chunks3).decode("utf-8"))
+
+                    resumed, token, _, _ = await remote_svc.acquire_turn_session(account=acc, session_id=s3.session_id)
+                    self.assertTrue(resumed.requires_local_model)
+                    events = [chunk async for chunk in remote_svc.stream_turn(
+                        account=acc, session=resumed, lock_token=token, user_message="继续上轮",
+                    )]
+                    self.assertIn(b"local_model_required", b"".join(events))
+
+                    temporary = TemporaryChatService(model_bundle=local_bundle)
+                    temporary_request = validate_temporary_request_body({"message": "查原文", "start_skill": "inquire-tree"})
+                    chunks = [part async for part in temporary.stream_temporary_turn(validated_request=temporary_request)]
+                    payload = json.loads(next(p for p in chunks if p.startswith(b"event: done")).decode().split("data: ", 1)[1])
+                    remote_request = validate_temporary_request_body({"message": "继续", "ephemeral_token": payload["ephemeral_token"]})
+                    remote_temp = TemporaryChatService(model_bundle=remote_bundle)
+                    chunks = [part async for part in remote_temp.stream_temporary_turn(validated_request=remote_request)]
+                    self.assertIn(b"local_model_required", b"".join(chunks))
+
+                    with override_runtime_dependencies(model_bundle=remote_bundle):
+                        # Earlier jobs belong to unrelated unrestricted sessions; exercise only this job.
+                        job = await s3.observer_jobs.aget()
+                        await ObserverJob.objects.filter(pk=job.pk).aupdate(status="running", worker_token="review")
+                        handled = await ObserverWorker().process_one_claimed(job, "review")
+                        self.assertEqual(handled.status, ObserverJob.Status.NO_OP)
 
                 asyncio.run(_run())
 

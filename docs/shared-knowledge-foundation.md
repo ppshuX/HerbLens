@@ -85,6 +85,14 @@ herblens/
   ```
   后端提案执行器硬性拦截任何试图以 `pending_discussion`（或非 `formal_decision` 动作）覆盖、替代、归档或删除已有活跃 `formal_decision` 的操作。
 
+正式会话的浏览器写请求使用 Django CSRF 校验。前端先读取 `GET /api/auth/session/` 获取 CSRF Cookie，登录前后均使用当前令牌发送写请求。临时聊天继续使用无账户的独立入口。
+
+读取仅限本地授权的文献全文后，整个会话仅可用本地模型续聊；临时令牌也保留这一限制。配置远端模型的 Observer 跳过这类会话。升级前已生成收束结果、报告或留有本地受限全文记录的会话，以及带历史的旧临时令牌，按本地模式续用。需要远端模型时可新建会话。
+
+### 从共享知识试点升级
+
+共享知识试点使用 Django 默认用户表，本版使用 UUID 账户。已执行过旧版迁移的 SQLite 库不能直接在本版运行 migrate。保留原库及媒体目录，给新版设置环境变量 HERBLENS_DB_PATH，指向另一个全新 SQLite 文件，再执行 migrate。仅使用仓库试点资料时，可随后执行 seed_piman_pilot。有自定义知识条目时，在旧版环境用 Django 的 dumpdata knowledge 导出，再用新版的 loaddata 导入空知识表，并核对条目、关联和授权文献的本地文件。原账户和管理日志仍保存在旧库，账户映射需要单独处理。
+
 ## 5. 当前验证状态与后续路线图
 
 - **PR #4A 自动化测试**：`accounts`、`knowledge`、`agent_runtime` 共 45 项确定性测试全部通过（0 API 费用）。

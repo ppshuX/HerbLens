@@ -11,6 +11,14 @@ function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
+function writeHeaders(): Record<string, string> {
+  const csrf = document.cookie.split("; ").find((cookie) => cookie.startsWith("csrftoken="));
+  return {
+    "Content-Type": "application/json",
+    "X-CSRFToken": csrf?.slice("csrftoken=".length) ?? "",
+  };
+}
+
 async function parseErrorMessage(resp: Response): Promise<string> {
   try {
     const data = (await resp.json()) as { error?: string; message?: string };
@@ -35,7 +43,7 @@ export async function loginDevSession(slot = "default"): Promise<AuthSessionResp
   const resp = await fetch(apiUrl("/api/auth/dev-login/"), {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: writeHeaders(),
     body: JSON.stringify({ slot }),
   });
   if (!resp.ok) {
@@ -45,10 +53,12 @@ export async function loginDevSession(slot = "default"): Promise<AuthSessionResp
 }
 
 export async function logoutAuthSession(): Promise<void> {
-  await fetch(apiUrl("/api/auth/logout/"), {
+  const resp = await fetch(apiUrl("/api/auth/logout/"), {
     method: "POST",
     credentials: "include",
+    headers: writeHeaders(),
   });
+  if (!resp.ok) throw new Error(await parseErrorMessage(resp));
 }
 
 export async function fetchSessions(): Promise<SessionSummary[]> {
@@ -76,7 +86,7 @@ export async function createFormalSession(params?: {
   const resp = await fetch(apiUrl("/api/sessions/"), {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: writeHeaders(),
     body: JSON.stringify(params ?? {}),
   });
   if (!resp.ok) {
@@ -111,7 +121,7 @@ export async function savePreferences(userInstructions: string): Promise<{ user_
   const resp = await fetch(apiUrl("/api/preferences/"), {
     method: "PATCH",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: writeHeaders(),
     body: JSON.stringify({ user_instructions: userInstructions }),
   });
   if (!resp.ok) {
@@ -150,7 +160,7 @@ export async function streamFormalChat(
   const resp = await fetch(apiUrl("/api/chat/stream/"), {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers: writeHeaders(),
     body: JSON.stringify(body),
     signal,
   });

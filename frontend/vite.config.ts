@@ -11,7 +11,7 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: backendOrigin,
-        changeOrigin: true,
+        changeOrigin: false,
       },
       "/health": {
         target: backendOrigin,

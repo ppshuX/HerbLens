@@ -50,6 +50,7 @@ class HerbLensDeps:
 
     # Safe default: never transmit `authorized_local` document fulltext to remote LLM providers.
     allow_authorized_local_fulltext: bool = False
+    on_local_fulltext_read: Callable[[], None] | None = field(default=None, repr=False)
     # Callback wired by runtime service so emergency tool persists immediately inside tool call.
     on_emergency_persist: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
 
@@ -58,6 +59,7 @@ class HerbLensDeps:
     emergency_reason: str = ""
     user_stopped: bool = False
     user_stop_reason: str = ""
+    report_declined: bool = False
     concluding_this_turn: bool = False
     ready_for_convergence: bool = False
     ready_for_convergence_reason: str = ""

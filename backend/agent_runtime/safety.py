@@ -26,6 +26,7 @@ class SafetyCheckResult:
 class UserStopCheckResult:
     is_stop_request: bool
     wants_report: bool = False
+    refuses_report: bool = False
     reason: str = ""
 
 
@@ -95,9 +96,7 @@ _STOP_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?:停止问诊|结束问诊|不想问了|不继续问了|先到这里|今天就到这里|先结束吧|停一下不用问了)"),
 )
 
-_REPORT_INTENT_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"(?:生成报告|出报告|整理报告|给我报告|总结报告|问诊报告)"),
-)
+_REPORT_INTENT_RE = re.compile(r"(?:(?:生成|出|整理|给我|总结)(?:中医)?(?:问诊)?报告|问诊报告)")
 
 _SKILL_TRIGGER_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
@@ -181,12 +180,15 @@ def check_user_stop_intent(
     keyword substrings so refusals are never misclassified as consent.
     """
     text = (user_message or "").strip()
-    wants_report = explicit_generate_report or (_find_affirmative_match(text, _REPORT_INTENT_PATTERNS) is not None)
+    report_mentions = list(_REPORT_INTENT_RE.finditer(text))
+    refuses_report = bool(report_mentions and _has_negated_intent_prefix(text, report_mentions[-1].start()))
+    wants_report = not refuses_report and (explicit_generate_report or bool(report_mentions))
 
     if explicit_stop:
         return UserStopCheckResult(
             is_stop_request=True,
             wants_report=wants_report,
+            refuses_report=refuses_report,
             reason="用户通过请求参数主动停止问诊",
         )
 
@@ -195,10 +197,11 @@ def check_user_stop_intent(
         return UserStopCheckResult(
             is_stop_request=True,
             wants_report=wants_report,
+            refuses_report=refuses_report,
             reason=f"用户明确表示结束常规问诊（{stop_match.group(0)}）",
         )
 
-    return UserStopCheckResult(is_stop_request=False, wants_report=wants_report)
+    return UserStopCheckResult(is_stop_request=False, wants_report=wants_report, refuses_report=refuses_report)
 
 
 def check_explicit_skill_trigger(

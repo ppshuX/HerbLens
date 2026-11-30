@@ -143,7 +143,9 @@ def render_l4_skill_instructions(deps: HerbLensDeps, *, force_skill: bool = Fals
     topics_text = ", ".join(skill.routing.local_topics) or "无"
     citations_text = "；".join(deps.citations_collected) or "暂无"
 
-    if deps.concluding_this_turn:
+    if deps.report_declined:
+        stage_directive = "用户本轮明确拒绝生成报告。尊重其选择，根据本次问诊需要继续交流。"
+    elif deps.concluding_this_turn:
         stage_directive = (
             "用户本轮已明确请求进入收束判断或生成问诊报告。\n"
             "- 请先核实本轮是否含新的急危重信号；若无，仅用 1～2 句简短话语（≤60 字）承接本轮补充信息并告知正在生成问诊报告。\n"

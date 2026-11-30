@@ -89,6 +89,7 @@ def pack_ephemeral_token(
     envelope = {
         "v": 1,
         "sid": state.session_id,
+        "local_only": state.requires_local_model,
         "sk": state.active_skill,
         "po": state.pending_skill_offer,
         "st": state.stage,
@@ -169,6 +170,8 @@ def unpack_ephemeral_token(
         last_consultation_end_msg_idx=end_turn_idx * 2,
         stopped_consultation_end_msg_idx=stopped_end_turn_idx * 2,
         raw_history=reconstructed_messages,
+        # Earlier tokens kept dialogue without the tool results needed to establish its rights.
+        requires_local_model=envelope.get("local_only", bool(verified_turns)),
         loaded_references=loaded_refs,
         precompacted_references=set(loaded_refs),
         citations=[str(x) for x in (envelope.get("ci") or []) if isinstance(x, str)],

@@ -1217,7 +1217,7 @@ class PR4AReviewFixRegressionTests(TransactionTestCase):
                         data=json.dumps(
                             {
                                 "session_id": sid,
-                                "message": "现在请帮我把刚才那次问诊生成报告",
+                                "message": "更正：持续时间为三周。现在请帮我把刚才那次问诊生成报告",
                                 "generate_report": True,
                             }
                         ),
@@ -1230,6 +1230,7 @@ class PR4AReviewFixRegressionTests(TransactionTestCase):
                 self.assertIsNotNone(done_rep["artifact_id"])
                 self.assertEqual(done_rep["stage"], ConsultationStage.REPORT_GENERATED)
                 self.assertNotIn("陈皮泡水", captured_report_prompts[-1])
+                self.assertIn("持续时间为三周", captured_report_prompts[-1])
                 self.assertIn("口苦、大便黏滞不爽", captured_report_prompts[-1])
 
                 # ---------------- B. Stateless Temporary Mode ----------------
@@ -1267,15 +1268,35 @@ class PR4AReviewFixRegressionTests(TransactionTestCase):
                 r_t5 = await anon.post(
                     "/api/chat/temporary/stream/",
                     data=json.dumps(
-                        {"message": "请生成刚才问诊的报告", "ephemeral_token": tok, "generate_report": True}
+                        {"message": "更正：持续时间为三周。请生成刚才问诊的报告", "ephemeral_token": tok, "generate_report": True}
                     ),
                     content_type="application/json",
                 )
                 ev_t5 = await _read_sse_response(r_t5)
                 self.assertEqual(len([p for n, p in ev_t5 if n == "report"]), 1)
                 self.assertNotIn("陈皮泡水", captured_report_prompts[-1])
+                self.assertIn("持续时间为三周", captured_report_prompts[-1])
 
         asyncio.run(_run())
+
+    @override_settings(DEBUG=True)
+    def test_browser_writes_require_current_csrf_token(self) -> None:
+        async def run():
+            client = AsyncClient(enforce_csrf_checks=True)
+            await client.get("/api/auth/session/")
+            token = client.cookies["csrftoken"].value
+            login = "/api/auth/dev-login/"
+            self.assertEqual((await client.post(login, {}, content_type="application/json")).status_code, 403)
+            response = await client.post(login, {}, content_type="application/json", headers={"X-CSRFToken": token})
+            self.assertEqual(response.status_code, 200)
+            token = client.cookies["csrftoken"].value
+            for path in ["/api/sessions/", "/api/chat/stream/", "/api/auth/logout/"]:
+                self.assertEqual((await client.post(path, {}, content_type="application/json")).status_code, 403)
+            self.assertEqual((await client.patch("/api/preferences/", {}, content_type="application/json")).status_code, 403)
+            created = await client.post("/api/sessions/", {}, content_type="application/json", headers={"X-CSRFToken": token})
+            self.assertEqual(created.status_code, 201)
+
+        asyncio.run(run())
 
     def test_dev_session_auth_endpoints_and_offer_consent_edge_cases(self) -> None:
         bundle = ModelBundle(

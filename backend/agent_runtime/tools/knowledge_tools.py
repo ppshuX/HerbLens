@@ -17,9 +17,9 @@ from pydantic_ai import FunctionToolset, RunContext
 from agent_runtime.dependencies import HerbLensDeps
 
 
-def _format_source_label(title: str, section: str, page_range: str) -> str:
-    loc = " ".join(part for part in [section, page_range] if part)
-    return f"{title}（{loc}）" if loc else title
+def _format_source_label(doc_id: str, title: str, version: str, section: str = "", pages: str = "") -> str:
+    locator = " ".join(part for part in (section, pages) if part)
+    return " · ".join(part for part in (title, version, locator, doc_id) if part)
 
 
 def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
@@ -78,7 +78,7 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
         for hit in result.hits:
             source_items: list[str] = []
             for src in hit.sources:
-                label = _format_source_label(src.title, src.section, src.page_range)
+                label = _format_source_label(src.doc_id, src.title, src.edition_or_version, src.section, src.page_range)
                 ctx.deps.record_citation(label)
                 source_items.append(
                     f"[{src.doc_id}] {label}（角色：{src.evidence_role or 'supporting'}）"
@@ -130,7 +130,7 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
 
         source_lines: list[str] = []
         for src in detail.sources:
-            label = _format_source_label(src.title, src.section, src.page_range)
+            label = _format_source_label(src.doc_id, src.title, src.edition_or_version, src.section, src.page_range)
             ctx.deps.record_citation(label)
             source_lines.append(
                 f"- {src.doc_id}: {label}"
@@ -219,9 +219,8 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
         )
 
         if doc.verification_status == "verified":
-            ctx.deps.record_citation(
-                f"{doc.title}（{doc.edition_or_version}）" if doc.edition_or_version else doc.title
-            )
+            label = _format_source_label(doc.doc_id, doc.title, doc.edition_or_version)
+            ctx.deps.record_citation(label)
 
         lines = [
             f"doc_id: {doc.doc_id}",
@@ -235,6 +234,12 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
             f"fulltext_status: {doc.fulltext_status} | license_status: {doc.license_status}",
             f"notes: {doc.notes}",
         ]
+        if doc.verification_status == "verified":
+            lines.append(f"出处标签：{label}")
+        if doc.local_text and doc.license_status == "authorized_local":
+            if not ctx.deps.allow_authorized_local_fulltext or ctx.deps.on_local_fulltext_read is None:
+                return "仅限本地使用，当前会话无法接收此文献全文。"
+            ctx.deps.on_local_fulltext_read()
         if doc.local_text:
             lines.append(f"\n[已授权本地原文]\n{doc.local_text}")
         elif local_text_blocked_for_remote:

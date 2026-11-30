@@ -53,6 +53,8 @@ def build_safety_toolset(*, include_lifecycle_tools: bool = True) -> FunctionToo
         def signal_ready_for_convergence(ctx: RunContext[HerbLensDeps], reason: str) -> str:
             """Signal that inquiry coverage is ready to enter independent Stage 3 convergence assessment."""
             clean_reason = (reason or "主要线索与十问歌覆盖复核已完成").strip()
+            if ctx.deps.report_declined:
+                return "用户本轮已明确拒绝报告，请继续交流。"
             ctx.deps.ready_for_convergence = True
             ctx.deps.ready_for_convergence_reason = clean_reason
             ctx.deps.tool_audit_log.append(
