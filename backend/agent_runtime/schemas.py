@@ -455,43 +455,28 @@ class ConsultationReport(BaseModel):
         lines.extend(
             [
                 "",
-                "## 七、中医辨证倾向分析",
+                "## 七、辨证倾向结论与依据",
                 "",
-                "### 1. 综合分析",
+                f"**核心结论**：{sa.tendency_conclusion}",
                 "",
-                sa.comprehensive_analysis,
-                "",
-                "### 2. 可能的证候方向",
-                "",
+                f"- **综合分析**：{sa.comprehensive_analysis}",
             ]
         )
+
         if sa.candidate_directions:
+            lines.append("- **候选方向**：")
             for cand in sa.candidate_directions:
-                lines.append(f"- **{cand.name}**（{cand.tendency_level}）")
-        else:
-            lines.append("- 当前依据不足，暂不列出单一倾向证候方向。")
+                sup = f"支持：{'、'.join(cand.supporting_evidence)}" if cand.supporting_evidence else ""
+                cnt = f"待核/反向：{'、'.join(cand.counter_evidence)}" if cand.counter_evidence else ""
+                detail = "；".join(x for x in (sup, cnt) if x)
+                suffix = f" —— {detail}" if detail else ""
+                lines.append(f"  - **{cand.name}**（{cand.tendency_level}）{suffix}")
 
-        lines.extend(["", "### 3. 支持依据", ""])
-        support_lines = [
-            f"- {cand.name}：{'；'.join(cand.supporting_evidence)}"
-            for cand in sa.candidate_directions
-            if cand.supporting_evidence
-        ]
-        lines.extend(support_lines or ["- 暂无充分支持依据。"])
+        if sa.professional_references:
+            lines.append(f"- **核验依据**：{'；'.join(sa.professional_references)}")
 
-        lines.extend(["", "### 4. 反向证据", ""])
-        counter_lines = [
-            f"- {cand.name}：{'；'.join(cand.counter_evidence)}"
-            for cand in sa.candidate_directions
-            if cand.counter_evidence
-        ]
-        lines.extend(counter_lines or ["- 暂未发现明确反向证据或相关线索尚未核实。"])
+        compact_lims = sa.limitations[:3] if sa.limitations else ["线上缺少望舌、切脉等面诊资料。"]
+        lines.append(f"- **主要局限**：{'；'.join(compact_lims)}")
 
-        lines.extend(["", "### 5. 专业依据", ""])
-        lines.extend([f"- {ref}" for ref in sa.professional_references] or ["- 未取得足够直接专业文献支撑。"])
-
-        lines.extend(["", "### 6. 判断局限", ""])
-        lines.extend([f"- {lim}" for lim in sa.limitations] or ["- 线上无法完成望、闻、切诊及线下检查。"])
-
-        lines.extend(["", "### 7. 倾向性结论", "", sa.tendency_conclusion, "", "---", "", self.safety_notice])
+        lines.extend(["", "---", "", self.safety_notice])
         return "\n".join(lines)

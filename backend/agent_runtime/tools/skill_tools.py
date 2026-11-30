@@ -31,6 +31,19 @@ def build_skill_toolset() -> FunctionToolset[HerbLensDeps]:
         raw = (filename or "").strip().split("#", 1)[0].replace("\\", "/")
         normalized = raw[len("references/") :] if raw.startswith("references/") else raw
 
+        # Stage 3 (`diagnosis-method.md`) and Stage 4 (`report-template.md`) are executed by
+        # dedicated structured backend Agents; redirect Stage 1/2 dialogue agent so it triggers
+        # `signal_ready_for_convergence` instead of hand-writing a huge inline report in chat!
+        if normalized in {"diagnosis-method.md", "report-template.md"}:
+            ctx.deps.tool_audit_log.append(
+                {"tool": "read_skill_reference", "filename": normalized, "delegated_to_stage3_4": True}
+            )
+            return (
+                f"[运行时阶段分工说明：{normalized} 由服务端独立阶段 3（收束判断）与阶段 4（结构化报告）自动加载执行。"
+                "请勿在当前对话消息中手写完整问诊报告或长篇结论；若核心问诊线索已核实完毕，请立即调用 signal_ready_for_convergence，"
+                "并用 1～2 句简短话语告知用户正在整理问诊报告即可。]"
+            )
+
         # Always deduplicate within the same turn.
         if normalized in ctx.deps.loaded_references_this_turn:
             ctx.deps.tool_audit_log.append(

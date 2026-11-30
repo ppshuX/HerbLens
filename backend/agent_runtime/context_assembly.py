@@ -146,21 +146,21 @@ def render_l4_skill_instructions(deps: HerbLensDeps, *, force_skill: bool = Fals
     if deps.concluding_this_turn:
         stage_directive = (
             "用户本轮已明确请求进入收束判断或生成问诊报告。\n"
-            "- 请先核实本轮是否含新的急危重信号；若无，请简明承接用户本轮补充信息并告知即将进入独立阶段 3 收束判断与报告整理。\n"
-            "- 不要在对话轮中手写完整问诊报告，也无需重复读取 report-template.md（后续独立阶段 3/4 将自动执行）。"
+            "- 请先核实本轮是否含新的急危重信号；若无，仅用 1～2 句简短话语（≤60 字）承接本轮补充信息并告知正在生成问诊报告。\n"
+            "- 严禁在当前对话消息中手写问诊报告、辨证结论、局限清单或注意事项（后续独立阶段 3/4 将自动输出结构化报告卡片）。"
         )
     elif deps.stage == ConsultationStage.OPENING:
         stage_directive = (
             "当前处于【阶段 1：开场】。\n"
             "- 请通过 read_skill_reference 按需读取 interaction.md（以及开始动态选问前所需的 inquiry-method.md / tcm-methodology.md）。\n"
-            "- 自然承接用户此前及本轮主诉，简明说明进入中医问诊流程与最终报告形式，告知可自由描述或选快捷项，并直接提出第一个动态问诊问题（无需等待确认）。"
+            "- 自然承接主诉，用 2～3 句话简明说明进入中医问诊流程，并直接提出第一个聚焦问题（控制篇幅，不堆砌长篇说明）。"
         )
     else:
         stage_directive = (
             f"当前处于【阶段 2：动态问诊（stage={deps.stage}）】。\n"
-            "- 禁止重复开场介绍，直接基于已有回答动态推进下一问（默认一次一问）。\n"
-            "- 区分缺少的是“患者事实”还是“专业依据”：缺患者事实时继续提问；缺专业依据时先按 sources.md 调用 search_shared_knowledge / get_knowledge / get_source_document。\n"
-            "- 若信息已充分可进入独立阶段 3 收束判断，可调用 signal_ready_for_convergence；若用户明确停止本次问诊，调用 mark_user_stop_consultation。"
+            "- 禁止重复开场介绍，保持简练聚焦：默认每轮仅推进 1 个关键鉴别问题（收尾补漏最多合并 2～3 个简短小项）。\n"
+            "- 区分缺少的是“患者事实”还是“专业依据”：缺专业依据时先按 sources.md 调用共享知识检索工具。\n"
+            "- 【严禁越界手写报告】：当主要线索已采集完毕或准备收束时，必须立即调用 `signal_ready_for_convergence` 工具，且本轮回复仅限 1～2 句简短过渡语（≤80 字，如“关键情况已记录清楚，正在为您整理问诊参考报告。”），绝不在聊天气泡中自行输出七模块报告、专业依据段落或长篇注意事项列表！"
         )
 
     return (
