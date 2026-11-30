@@ -72,7 +72,7 @@ def _guard(request: HttpRequest) -> JsonResponse | None:
         not settings.DEBUG
         or not token
         or request.META.get("REMOTE_ADDR") not in _LOOPBACK_ADDRS
-        or not hmac.compare_digest(supplied, token)
+        or not hmac.compare_digest(supplied.encode("utf-8"), token.encode("utf-8"))
     ):
         return _json({"error": "not_found"}, status=404)
     return None

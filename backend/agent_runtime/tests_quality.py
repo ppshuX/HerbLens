@@ -289,6 +289,7 @@ class QualityInternalApiTests(TestCase):
         path = "/api/internal/quality/meta/"
         self.assertEqual(self.client.get(path).status_code, 404)
         self.assertEqual(self.client.get(path, HTTP_X_HERBLENS_QUALITY_TOKEN="wrong").status_code, 404)
+        self.assertEqual(self.client.get(path, HTTP_X_HERBLENS_QUALITY_TOKEN="令牌").status_code, 404)
         self.assertEqual(self._get(path, REMOTE_ADDR="10.1.2.3").status_code, 404)
         with override_settings(DEBUG=False):
             self.assertEqual(self._get(path).status_code, 404)
