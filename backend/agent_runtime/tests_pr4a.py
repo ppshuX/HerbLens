@@ -20,6 +20,7 @@ import asyncio
 import io
 import json
 import logging
+import secrets
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -811,8 +812,10 @@ class PR4ACoreArchitectureAcceptanceTests(TransactionTestCase):
         failing_job = ObserverJob.objects.get(session=s1_obj, turn_seq=turn_latest.seq)
         self.assertEqual(failing_job.status, ObserverJob.Status.PENDING)
 
+        sample_token = secrets.token_hex(16)
+
         def _crashing_observer(_m: list[ModelMessage], _i: AgentInfo) -> ModelResponse:
-            raise RuntimeError("Observer failed with token Bearer sk-topsecret987654321")
+            raise RuntimeError(f"Observer failed with token Bearer {sample_token}")
 
         crash_worker = ObserverWorker(observer_model=FunctionModel(_crashing_observer))
         # Attempt 1 -> back to PENDING
@@ -830,7 +833,7 @@ class PR4ACoreArchitectureAcceptanceTests(TransactionTestCase):
         failing_job.refresh_from_db()
         self.assertEqual(failing_job.attempts, 3)
         self.assertEqual(failing_job.status, ObserverJob.Status.FAILED)
-        self.assertNotIn("sk-topsecret987654321", failing_job.last_error)
+        self.assertNotIn(sample_token, failing_job.last_error)
         self.assertIn("[REDACTED]", failing_job.last_error)
 
 
@@ -947,7 +950,7 @@ class FormalDecisionProtectionAndLogHygieneTests(TestCase):
         cfg = LLMConfig.from_env(
             {
                 "HERBLENS_LLM_PROVIDER": "openai_compatible",
-                "HERBLENS_LLM_API_KEY": "sk-demo1234567890",
+                "HERBLENS_LLM_API_KEY": "test-only",
                 "HERBLENS_LLM_MODEL": "main-chat-model",
                 "HERBLENS_LLM_OBSERVER_MODEL": "lightweight-observer-model",
             }
@@ -956,6 +959,7 @@ class FormalDecisionProtectionAndLogHygieneTests(TestCase):
         self.assertEqual(cfg.model_name_for("consultation"), "main-chat-model")
         self.assertEqual(cfg.model_name_for("observer"), "lightweight-observer-model")
 
+        sample_token = secrets.token_hex(16)
         filt = SensitivePayloadRedactionFilter()
         dummy_request = SimpleNamespace(_body=b'{"message": "sensitive symptom text"}')
         record = logging.LogRecord(
@@ -963,13 +967,13 @@ class FormalDecisionProtectionAndLogHygieneTests(TestCase):
             level=logging.ERROR,
             pathname=__file__,
             lineno=1,
-            msg="Upstream failed with Authorization: Bearer sk-livekey123456789",
+            msg=f"Upstream failed with Authorization: Bearer {sample_token}",
             args=(),
             exc_info=None,
         )
         record.request = dummy_request
         self.assertTrue(filt.filter(record))
-        self.assertNotIn("sk-livekey123456789", record.getMessage())
+        self.assertNotIn(sample_token, record.getMessage())
         self.assertIn("[REDACTED]", record.getMessage())
         # Filter detaches record.request without mutating the live request._body!
         self.assertIsNone(record.request)
