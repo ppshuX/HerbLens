@@ -1,0 +1,7 @@
+{
+  "dataset_id": "stage3-evidence",
+  "version": "0.1.0",
+  "title": "阶段 3 专业依据检索评测集（痞满试点）",
+  "description": "检验中医问诊阶段 3（收束判断）所需专业依据能否被检索并实际交给模型。以关键证据点加可接受来源为标准，不绑定固定切片。",
+  "scenario": "直接调用 HerbLens 内部检索接口（与 search_shared_knowledge 相同的服务与默认数量），请求形式模拟阶段 3 模型发出的检索。"
+}

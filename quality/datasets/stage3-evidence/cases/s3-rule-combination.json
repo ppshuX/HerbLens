@@ -1,0 +1,63 @@
+{
+  "case_id": "s3-rule-combination",
+  "title": "痞满证候诊断组合条件与舌脉使用限制",
+  "category": "combination_rule",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "痞满 证候诊断 组合条件",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-s1-syndromes",
+    "kn-piman-fd-version-diff"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "s1-rule",
+      "description": "S1 原文统一组合条件：主症必备，加次症 2 项，参考舌脉，即可诊断",
+      "phrases": [
+        "主症必备，加次症 2 项，参考舌脉，即可诊断"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "tongue-limit",
+      "description": "舌脉为参考，线上无法望舌切脉时不得补造，应如实标注依据局限",
+      "phrases": [
+        "不得补造"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "no-mix",
+      "description": "S1 广义痞满共识不与 FD 专病共识（主症 2 项）静默混写",
+      "phrases": [
+        "不与 FD 专病共识"
+      ],
+      "required": false
+    },
+    {
+      "point_id": "fd-rule",
+      "description": "FD 专病共识（S2）组合条件为主症 2 项加次症 2 项",
+      "phrases": [
+        "主症 2 项，加次症 2 项"
+      ],
+      "required": false
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}

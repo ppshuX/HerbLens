@@ -57,6 +57,8 @@ QUALITY_TRACE_DIR = _env_path("QUALITY_TRACE_DIR", REPO_ROOT / "backend" / "var"
 # Quality storage: Git-ignored local data and the reviewed synthetic dataset tracked in Git.
 QUALITY_LOCAL_DIR = _env_path("QUALITY_LOCAL_DIR", QUALITY_ROOT / "local")
 QUALITY_DATASET_DIR = _env_path("QUALITY_DATASET_DIR", QUALITY_ROOT / "datasets" / "stage3-evidence")
+# Evaluation runs execute in a background thread; tests run them inline.
+QUALITY_RUN_SYNC = os.environ.get("QUALITY_RUN_SYNC") == "1"
 
 # Quality analysis model, configured independently from the HerbLens product model.
 QUALITY_LLM = {

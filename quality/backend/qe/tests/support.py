@@ -28,6 +28,18 @@ DOC_S1 = "doc-piman-consensus-2023"
 DOC_S2 = "doc-fd-caim-2025"
 _seq = itertools.count(1)
 
+# Tests never reach a real model, whatever quality/.env contains.
+UNCONFIGURED_LLM = {
+    "provider": "openai_compatible",
+    "base_url": "",
+    "api_key": "",
+    "model": "",
+    "max_tokens": 512,
+    "timeout_seconds": 5,
+    "daily_calls": 3,
+}
+REMOTE_LLM = {**UNCONFIGURED_LLM, "base_url": "https://llm.example.invalid/v1", "api_key": "k", "model": "judge-model"}
+
 
 def sha(knowledge_id: str, version: str = "v1") -> str:
     return f"sha-{knowledge_id}-{version}"
@@ -77,11 +89,13 @@ class FakeHerbLens:
         search_results: dict[str, list[dict[str, Any]]] | None = None,
         unavailable: bool = False,
         failing_queries: set[str] | None = None,
+        bodies: dict[str, str] | None = None,
     ) -> None:
         self._meta = meta or fake_meta()
         self.search_results = search_results or {}
         self.unavailable = unavailable
         self.failing_queries = failing_queries or set()
+        self.bodies = bodies or {}
         self.search_calls: list[dict[str, Any]] = []
 
     def meta(self) -> dict[str, Any]:
@@ -130,7 +144,9 @@ class FakeHerbLens:
     def knowledge(self, knowledge_id: str, *, include_unverified: bool = False) -> dict[str, Any] | None:
         if self.unavailable:
             raise HerbLensUnavailable("无法连接 HerbLens（测试）")
-        return None
+        if knowledge_id not in self.bodies:
+            return None
+        return {"knowledge_id": knowledge_id, "content": self.bodies[knowledge_id], "content_sha256": sha(knowledge_id)}
 
 
 def _base(trace_id: str, phase: str, **kw: Any) -> dict[str, Any]:
@@ -250,6 +266,34 @@ def outcome_event(
     return event
 
 
+def make_case(
+    case_id: str,
+    query: str,
+    *,
+    sources: list[str] | None = None,
+    points: list[tuple[str, list[str], bool]] | None = None,
+    expectation: str = "evidence",
+    review: str = "approved",
+) -> dict[str, Any]:
+    """points: (point_id, phrases, required)."""
+    if expectation == "empty":
+        sources, points = [], []
+    return {
+        "case_id": case_id,
+        "title": f"案例 {case_id}",
+        "category": "knowledge_gap" if expectation == "empty" else "syndrome_criteria",
+        "case_type": "knowledge_gap" if expectation == "empty" else "standard",
+        "expectation": expectation,
+        "request": {"query": query, "topics": ["piman"], "limit": 3},
+        "acceptable_sources": sources if sources is not None else ["kn-piman-s1-syndromes"],
+        "evidence_points": [
+            {"point_id": pid, "description": f"证据点 {pid}", "phrases": phrases, "required": required}
+            for pid, phrases, required in (points if points is not None else [("p1", ["主症必备"], True)])
+        ],
+        "review": {"status": review, "reviewed_at": None, "note": ""},
+    }
+
+
 class QualityTestCase(SimpleTestCase):
     """Runs every test against throwaway trace/local/dataset directories and a fake HerbLens."""
 
@@ -264,6 +308,8 @@ class QualityTestCase(SimpleTestCase):
             QUALITY_TRACE_DIR=self.trace_dir,
             QUALITY_LOCAL_DIR=self.local_dir,
             QUALITY_DATASET_DIR=self.dataset_dir,
+            QUALITY_RUN_SYNC=True,
+            QUALITY_LLM=UNCONFIGURED_LLM,
         )
         override.enable()
         self.addCleanup(override.disable)
@@ -276,6 +322,16 @@ class QualityTestCase(SimpleTestCase):
         self.trace_dir.mkdir(parents=True, exist_ok=True)
         lines = [json.dumps(e, ensure_ascii=False) for e in events]
         (self.trace_dir / name).write_text("\n".join(lines) + "\n" + extra, encoding="utf-8")
+
+    def write_dataset(self, cases: list[dict[str, Any]], version: str = "0.1.0") -> None:
+        (self.dataset_dir / "cases").mkdir(parents=True, exist_ok=True)
+        meta = {"dataset_id": "test-set", "version": version, "title": "测试评测集"}
+        (self.dataset_dir / "dataset.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        for path in (self.dataset_dir / "cases").glob("*.json"):
+            path.unlink()
+        for case in cases:
+            path = self.dataset_dir / "cases" / f"{case['case_id']}.json"
+            path.write_text(json.dumps(case, ensure_ascii=False), encoding="utf-8")
 
     def get_json(self, path: str) -> tuple[int, Any]:
         resp = self.client.get(path)

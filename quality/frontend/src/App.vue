@@ -4,8 +4,12 @@ import { api, errorText } from "./api";
 import type { StatusResponse } from "./types";
 import { shortHash } from "./labels";
 import TracesView from "./views/TracesView.vue";
+import RunsView from "./views/RunsView.vue";
 
-const pages = [{ key: "traces", label: "检索记录", component: TracesView }] as const;
+const pages = [
+  { key: "traces", label: "检索记录", component: TracesView },
+  { key: "runs", label: "评测实验", component: RunsView },
+] as const;
 type PageKey = (typeof pages)[number]["key"];
 
 function pageFromHash(): PageKey {

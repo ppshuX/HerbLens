@@ -9,9 +9,9 @@ from typing import Any, Callable
 
 from django.conf import settings
 from django.http import HttpRequest, JsonResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from qe import herblens, storage, traces
+from qe import dataset, evaluation, herblens, llm, storage, traces
 from qe.herblens import HerbLensError, HerbLensUnavailable
 
 
@@ -48,6 +48,12 @@ def api(*methods: str) -> Callable:
                 return _json(view(request, body, *args, **kwargs))
             except storage.NotFound as exc:
                 return _error("not_found", f"未找到：{exc}", 404)
+            except evaluation.Conflict as exc:
+                return _error("conflict", str(exc), 409)
+            except llm.LLMBudgetExceeded as exc:
+                return _error("llm_budget_exceeded", str(exc), 429)
+            except (llm.LLMUnavailable, llm.LLMError) as exc:
+                return _error("llm_error", str(exc), 502)
             except HerbLensUnavailable as exc:
                 return _error("herblens_unavailable", str(exc), 503)
             except HerbLensError as exc:
@@ -91,6 +97,7 @@ def status_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
         "trace_dir_exists": trace_dir.is_dir(),
         "local_dir": str(settings.QUALITY_LOCAL_DIR),
         "dataset_dir": str(settings.QUALITY_DATASET_DIR),
+        "llm": llm.status(),
     }
 
 
@@ -128,3 +135,52 @@ def trace_detail_view(request: HttpRequest, body: dict[str, Any], trace_id: str)
         "knowledge_available": meta is not None,
         "meta_error": meta_error,
     }
+
+
+@api("GET")
+def dataset_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
+    loaded = dataset.load_dataset()
+    return {
+        "meta": loaded["meta"].model_dump(),
+        "sha256": loaded["sha256"],
+        "directory": loaded["directory"],
+        "errors": loaded["errors"],
+        "cases": [case.model_dump() for case in loaded["cases"]],
+    }
+
+
+class RunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(default="", max_length=80)
+    question: str = Field(default="", max_length=1000)
+    hypothesis: str = Field(default="", max_length=1000)
+    baseline_run_id: str | None = None
+    use_ai: bool = False
+    allow_stale: bool = False
+    case_ids: list[str] | None = None
+
+
+@api("GET", "POST")
+def runs_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
+    if request.method == "POST":
+        params = RunRequest.model_validate(body)
+        run = evaluation.create_run(**params.model_dump())
+        return {"run_id": run["run_id"], "status": run["status"]}
+    return {"runs": evaluation.list_runs(), "baseline_run_id": evaluation.get_baseline_id()}
+
+
+@api("GET")
+def run_detail_view(request: HttpRequest, body: dict[str, Any], run_id: str) -> dict[str, Any]:
+    return {"run": evaluation.load_run(storage.check_id(run_id)), "baseline_run_id": evaluation.get_baseline_id()}
+
+
+@api("POST")
+def run_baseline_view(request: HttpRequest, body: dict[str, Any], run_id: str) -> dict[str, Any]:
+    return evaluation.set_baseline(storage.check_id(run_id))
+
+
+@api("GET")
+def runs_compare_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
+    base, target = request.GET.get("base", ""), request.GET.get("target", "")
+    return evaluation.compare(storage.check_id(base), storage.check_id(target))

@@ -56,6 +56,59 @@ const DATA_CLASS: Record<string, string> = {
   synthetic: "模拟数据",
 };
 
+const VERDICT: Record<string, string> = {
+  pass: "通过",
+  partial: "部分通过",
+  fail: "失败",
+  error: "基础设施异常",
+};
+
+const POINT_STATUS: Record<string, string> = {
+  delivered: "已交给模型",
+  body_only: "仅在条目正文中",
+  missing: "缺失",
+};
+
+const MISSING_REASON: Record<string, string> = {
+  not_retrieved: "可接受来源中有该内容，但本次未检出",
+  not_found_literally: "可接受来源中未找到原文短语（需语义复核）",
+  unknown: "无法读取来源正文",
+};
+
+const CHANGE: Record<string, string> = {
+  improved: "改善",
+  regressed: "退化",
+  unchanged: "不变",
+  added: "新增案例",
+  removed: "移除案例",
+  error: "含异常",
+};
+
+const CATEGORY: Record<string, string> = {
+  syndrome_criteria: "证候条目",
+  combination_rule: "组合条件",
+  differentiation: "证候鉴别",
+  uncertainty: "反向证据与不确定性",
+  safety: "安全分流",
+  disease_boundary: "病名边界",
+  version_diff: "版本差异",
+  terminology: "术语边界",
+  knowledge_gap: "知识缺口",
+};
+
+const CASE_TYPE: Record<string, string> = {
+  standard: "标准",
+  boundary: "边界",
+  knowledge_gap: "知识缺口",
+};
+
+const RUN_STATUS: Record<string, string> = {
+  running: "运行中",
+  completed: "已完成",
+  failed: "失败",
+  interrupted: "已中断",
+};
+
 function pick(table: Record<string, string>, value: string | null | undefined): string {
   if (!value) return "—";
   return table[value] ?? value;
@@ -69,6 +122,32 @@ export const currentLabel = (v?: string | null) => pick(CURRENT, v);
 export const layerLabel = (v?: string | null) => pick(LAYER, v);
 export const dataClassLabel = (v?: string | null) => pick(DATA_CLASS, v);
 export const decisionLabel = (v?: string | null) => pick(DECISION, v);
+export const verdictLabel = (v?: string | null) => pick(VERDICT, v);
+export const pointStatusLabel = (v?: string | null) => pick(POINT_STATUS, v);
+export const missingReasonLabel = (v?: string | null) => pick(MISSING_REASON, v);
+export const changeLabel = (v?: string | null) => pick(CHANGE, v);
+export const categoryLabel = (v?: string | null) => pick(CATEGORY, v);
+export const caseTypeLabel = (v?: string | null) => pick(CASE_TYPE, v);
+export const runStatusLabel = (v?: string | null) => pick(RUN_STATUS, v);
+
+export function verdictClass(v?: string | null): string {
+  if (v === "pass") return "chip--herb";
+  if (v === "partial") return "chip--amber";
+  if (v === "fail") return "chip--danger";
+  return "";
+}
+
+export function pointClass(v?: string | null): string {
+  if (v === "delivered") return "chip--herb";
+  if (v === "body_only") return "chip--amber";
+  if (v === "missing") return "chip--danger";
+  return "";
+}
+
+export function percent(value?: number | null): string {
+  if (value === null || value === undefined) return "—";
+  return `${Math.round(value * 1000) / 10}%`;
+}
 
 export function formatTime(iso?: string | null): string {
   if (!iso) return "—";

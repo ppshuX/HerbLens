@@ -1,0 +1,46 @@
+{
+  "case_id": "s3-diff-gwbh-ddyr",
+  "title": "肝胃不和与胆胃郁热的鉴别线索",
+  "category": "differentiation",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "肝胃不和 胆胃郁热 鉴别",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-diff-pairs"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "heat-combo",
+      "description": "偏胆胃郁热需热象组合：灼热急迫、口苦咽干、烧心反酸、渴喜饮冷、大便干结、小便黄",
+      "phrases": [
+        "渴喜饮冷、大便干结、小便黄"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "not-exclusive",
+      "description": "“心烦易怒”并非郁热专属，须结合热象组合鉴别",
+      "phrases": [
+        "并非郁热专属"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}

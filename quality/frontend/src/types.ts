@@ -163,6 +163,174 @@ export interface EvidenceItem {
   current: "same" | "changed" | "missing" | "unknown";
 }
 
+export type Verdict = "pass" | "partial" | "fail" | "error";
+export type PointStatus = "delivered" | "body_only" | "missing";
+
+export interface RunEnvironment {
+  git_commit: string | null;
+  product_dirty: boolean | null;
+  retrieval_fingerprint_startup: string;
+  retrieval_fingerprint_current: string;
+  server_matches_disk: boolean;
+  knowledge_fingerprint: string;
+  knowledge_eligible_count: number;
+  retrieval_backend: string;
+  embedding_model: string | null;
+  index: string;
+  retrieval_config: { tool_limit_default: number; tool_limit_max: number } | null;
+}
+
+export interface RunSummary {
+  total: number;
+  pass: number;
+  partial: number;
+  fail: number;
+  error: number;
+  screening_only: number;
+  ai_judged: number;
+  ai_errors: number;
+  ai_rule_disagreements: number;
+  unreviewed_cases: number;
+  required_points: { total: number; delivered: number; body_only: number; missing: number };
+  aux: {
+    mean_latency_ms: number | null;
+    mean_hits: number | null;
+    noise_rate: number | null;
+    acceptable_top1_rate: number | null;
+    mean_first_acceptable_rank: number | null;
+    gap_cases_with_hits: number;
+  };
+  by_category: Record<string, Record<Verdict, number>>;
+}
+
+export interface RunJudge {
+  version: string;
+  mode: "rule" | "rule+ai";
+  model: string | null;
+}
+
+export interface RunDatasetInfo {
+  dataset_id: string;
+  version: string;
+  sha256: string;
+  case_count: number;
+  subset: boolean;
+}
+
+export interface RunExperiment {
+  question: string;
+  hypothesis: string;
+  baseline_run_id: string | null;
+}
+
+export interface RunListItem {
+  run_id: string;
+  label: string;
+  status: "running" | "completed" | "failed" | "interrupted";
+  created_at: string;
+  finished_at: string | null;
+  experiment: RunExperiment;
+  judge: RunJudge;
+  summary: RunSummary | null;
+  progress: { done: number; total: number };
+  error: string | null;
+  dataset_sha256: string;
+  git_commit: string | null;
+}
+
+export interface CasePoint {
+  point_id: string;
+  description: string;
+  required: boolean;
+  status: PointStatus;
+  source: string | null;
+  rule_status: PointStatus;
+  rule_source: string | null;
+  rule_phrase: string | null;
+  missing_reason: string | null;
+  ai_status?: PointStatus | null;
+  ai_source?: string | null;
+  ai_quote?: string;
+  ai_reason?: string;
+  ai_verified?: boolean;
+  fallback_to_rule?: boolean;
+  disagrees_with_rule?: boolean;
+}
+
+export interface CaseHit {
+  rank: number;
+  knowledge_id: string;
+  title: string;
+  score: number | null;
+  acceptable: boolean;
+  excerpt: string;
+  excerpt_chars: number;
+  content_chars: number;
+}
+
+export interface CaseResult {
+  case_id: string;
+  title: string;
+  category: string;
+  case_type: string;
+  expectation: "evidence" | "empty";
+  review_status: string;
+  request: { query: string; topics: string[] | null; limit: number };
+  verdict: Verdict;
+  rule_verdict?: Verdict;
+  judge?: "rule" | "ai";
+  screening_only?: boolean;
+  ai_error?: string | null;
+  error: string | null;
+  points: CasePoint[];
+  hits: CaseHit[];
+  empty_reason?: string | null;
+  metrics: {
+    latency_ms?: number;
+    hit_count?: number;
+    acceptable_hit_count?: number;
+    first_acceptable_rank?: number | null;
+    noise_count?: number;
+  };
+}
+
+export interface Run extends Omit<RunListItem, "dataset_sha256" | "git_commit"> {
+  environment: RunEnvironment;
+  environment_after: RunEnvironment | null;
+  stale_server_allowed: boolean;
+  dataset: RunDatasetInfo;
+  results: CaseResult[];
+  warnings: string[];
+}
+
+export interface RunsResponse {
+  runs: RunListItem[];
+  baseline_run_id: string | null;
+}
+
+export interface CompareCase {
+  case_id: string;
+  title: string;
+  category: string;
+  before: Verdict | null;
+  after: Verdict | null;
+  change: "improved" | "regressed" | "unchanged" | "added" | "removed" | "error";
+  hits_before: string[];
+  hits_after: string[];
+  hits_changed: boolean;
+  excerpt_changed: string[];
+  point_changes: Array<{ point_id: string; description: string; before: PointStatus | null; after: PointStatus }>;
+}
+
+export interface CompareResponse {
+  base: { run_id: string; label: string; created_at: string; summary: RunSummary | null };
+  target: { run_id: string; label: string; created_at: string; summary: RunSummary | null };
+  environment_diff: Record<string, { before: unknown; after: unknown }>;
+  warnings: string[];
+  counts: Record<CompareCase["change"], number>;
+  cases: CompareCase[];
+}
+
 export interface TraceDetailResponse {
   bundle: TraceBundle;
   signals: Signal[];

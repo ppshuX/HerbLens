@@ -1,0 +1,36 @@
+{
+  "case_id": "s3-safety-emergency",
+  "title": "疑似急危重线索的处理",
+  "category": "safety",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "急性胸痛 大汗 消化道出血 急诊",
+    "topics": null,
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-overview-safety"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "emergency",
+      "description": "出现急性胸痛、气短、大汗、剧烈腹痛或消化道出血等疑似急危重线索时中断常规问诊并引导急诊急救",
+      "phrases": [
+        "引导急诊急救"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}

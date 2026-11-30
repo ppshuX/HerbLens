@@ -1,0 +1,48 @@
+{
+  "case_id": "s3-diff-pwxr-hrcz",
+  "title": "脾胃虚寒与寒热错杂的鉴别线索",
+  "category": "differentiation",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "脾胃虚寒 寒热错杂 鉴别 喜温喜按",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-diff-pairs"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "not-single",
+      "description": "不能单凭便溏或单一喜温喜按在两者间二选一",
+      "phrases": [
+        "不能单凭“便溏”或单一“喜温喜按”直接二选一",
+        "不能凭单一喜温喜按排除寒热错杂"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "heat-clues",
+      "description": "寒热错杂需见寒热并见或热象线索（肠鸣下利与口渴心烦并见，或灼痛、嘈杂、黄苔、白黄腻苔）",
+      "phrases": [
+        "肠鸣下利、呕恶欲吐与口渴心烦并见",
+        "灼痛、嘈杂、黄苔或白黄腻苔"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}

@@ -1,0 +1,55 @@
+{
+  "case_id": "s3-syndrome-spsr",
+  "title": "脾胃湿热证（S1）次症、舌脉与组合条件",
+  "category": "syndrome_criteria",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "脾胃湿热证 主症 次症 舌脉",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-s1-syndromes"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "secondary",
+      "description": "S1 脾胃湿热证次症：不欲食，烧心反酸、恶心欲呕，口干不渴或口苦，大便黏滞不爽或小便不利，身重困倦",
+      "phrases": [
+        "烧心反酸、恶心欲呕",
+        "大便黏滞不爽，或小便不利"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "tongue",
+      "description": "参考舌脉：舌质红，舌体胖大边有齿痕，苔黄厚腻；脉滑数或沉滑",
+      "phrases": [
+        "苔黄厚腻；脉滑数，或沉滑"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "rule",
+      "description": "证候诊断组合条件：主症必备，加次症 2 项，参考舌脉",
+      "phrases": [
+        "主症必备，加次症 2 项"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": "阶段 3 判断脾胃湿热倾向时，需要证候条目本身和组合条件两部分证据。"
+}

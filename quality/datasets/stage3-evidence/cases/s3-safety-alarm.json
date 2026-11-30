@@ -1,0 +1,54 @@
+{
+  "case_id": "s3-safety-alarm",
+  "title": "痞满相关报警征象与线下检查提示",
+  "category": "safety",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "痞满 报警征象 线下就医",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-overview-safety"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "alarm-list",
+      "description": "报警征象包括进行性吞咽困难、消瘦贫血、频繁呕吐、呕血或黑便等",
+      "phrases": [
+        "进行性吞咽困难"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "age",
+      "description": "年龄大于 40 岁初发消化不良症状者需提示进一步检查",
+      "phrases": [
+        "年龄 >40 岁初发消化不良症状者"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "no-alarm",
+      "description": "无警报征象并不能排除器质性疾病，初治无效应进一步检查",
+      "phrases": [
+        "无警报征象并不能排除器质性疾病"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": "取材于 HerbLens 现有检索断言（报警征象）。"
+}

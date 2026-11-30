@@ -1,0 +1,54 @@
+{
+  "case_id": "s3-version-hrcz",
+  "title": "寒热错杂证 S3（2024）与 S2（2025）版本差异",
+  "category": "version_diff",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "寒热错杂证 版本差异 2024 2025",
+    "topics": [
+      "FD"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-fd-version-diff"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "s3",
+      "description": "S3（2024）主症：胃脘痞满或疼痛，遇冷加重；口干或口苦",
+      "phrases": [
+        "遇冷加重"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "s2",
+      "description": "S2（2025）主症改为：胃脘灼痛或痞满；胃脘喜温喜按",
+      "phrases": [
+        "主症改为“胃脘灼痛或痞满；胃脘喜温喜按”"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "keep-source",
+      "description": "属实质条款变化，必须保留版本来源",
+      "phrases": [
+        "必须保留版本来源"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": "取材于 HerbLens 现有检索断言（版本差异）。"
+}

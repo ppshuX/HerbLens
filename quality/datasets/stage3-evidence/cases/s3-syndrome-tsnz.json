@@ -1,0 +1,54 @@
+{
+  "case_id": "s3-syndrome-tsnz",
+  "title": "痰湿内阻证（S1）次症、舌脉与组合条件",
+  "category": "syndrome_criteria",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "痰湿内阻证 主症 次症 舌脉",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-s1-syndromes"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "secondary",
+      "description": "S1 痰湿内阻证次症含口淡不渴、小便不利或胃中振水音、身重肢倦",
+      "phrases": [
+        "口淡不渴；④小便不利，或胃中振水音"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "tongue",
+      "description": "参考舌脉：舌淡红胖大边有齿痕，苔白厚腻；脉沉滑",
+      "phrases": [
+        "苔白厚腻；脉沉滑"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "rule",
+      "description": "证候诊断组合条件：主症必备，加次症 2 项，参考舌脉",
+      "phrases": [
+        "主症必备，加次症 2 项"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}
