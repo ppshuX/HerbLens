@@ -5,9 +5,13 @@ import type { StatusResponse } from "./types";
 import { shortHash } from "./labels";
 import TracesView from "./views/TracesView.vue";
 import RunsView from "./views/RunsView.vue";
+import FindingsView from "./views/FindingsView.vue";
+import DatasetView from "./views/DatasetView.vue";
 
 const pages = [
   { key: "traces", label: "检索记录", component: TracesView },
+  { key: "findings", label: "问题审核", component: FindingsView },
+  { key: "dataset", label: "评测集", component: DatasetView },
   { key: "runs", label: "评测实验", component: RunsView },
 ] as const;
 type PageKey = (typeof pages)[number]["key"];

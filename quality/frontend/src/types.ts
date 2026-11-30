@@ -50,7 +50,7 @@ export interface TraceSummary {
   decision: string | null;
   convergence_mode: string | null;
   signals: string[];
-  finding_status?: string | null;
+  finding_statuses: string[];
 }
 
 export interface TraceListResponse {
@@ -329,6 +329,111 @@ export interface CompareResponse {
   warnings: string[];
   counts: Record<CompareCase["change"], number>;
   cases: CompareCase[];
+}
+
+export interface Diagnosis {
+  layer: string;
+  problem_type: string;
+  summary: string;
+  evidence: Array<{ ref: string; observation: string }>;
+  root_cause_hypotheses: Array<{ hypothesis: string; verification: string }>;
+  suggestions: Array<{ action: string; expected_effect: string }>;
+  uncertainty: string;
+  notes: string;
+}
+
+export type FindingStatus = "pending_review" | "rejected" | "badcase_open" | "resolved" | "wont_fix";
+
+export interface FindingListItem {
+  finding_id: string;
+  trace_id: string;
+  data_class: string;
+  status: FindingStatus;
+  source: "ai" | "manual";
+  created_at: string;
+  updated_at: string;
+  layer: string | null;
+  problem_type: string | null;
+  summary: string | null;
+  draft_id: string | null;
+}
+
+export interface Finding {
+  finding_id: string;
+  trace_id: string;
+  data_class: string;
+  created_at: string;
+  updated_at: string;
+  status: FindingStatus;
+  source: "ai" | "manual";
+  diagnosis: Diagnosis;
+  analysis: {
+    model: string;
+    provider: string;
+    local_model: boolean;
+    payload_sha256: string;
+    confirmed_remote_send: boolean;
+    generated_at: string;
+  } | null;
+  review: { decision: string; comment: string; reviewed_at: string; final: Diagnosis | null } | null;
+  resolution: { status: string; note: string; run_id: string | null; at: string } | null;
+  draft_id: string | null;
+  case_id?: string;
+  trace_snapshot: { trace_id: string; started_at: string; data_class: string; phases: string[]; calls: TraceCall[] };
+  signals_snapshot: Signal[];
+  history: Array<{ at: string; action: string; from?: string; to?: string; note?: string }>;
+}
+
+export interface FindingsResponse {
+  findings: FindingListItem[];
+  taxonomy: Record<string, Record<string, string>>;
+  layer_labels: Record<string, string>;
+  status_labels: Record<string, string>;
+}
+
+export interface DiagnosisPreview {
+  trace_id: string;
+  data_class: string;
+  llm: NonNullable<StatusResponse["llm"]>;
+  requires_confirmation: boolean;
+  payload: Record<string, unknown>;
+  payload_sha256: string;
+  payload_chars: number;
+}
+
+export interface EvalCase {
+  case_id: string;
+  title: string;
+  category: string;
+  case_type: string;
+  expectation: "evidence" | "empty";
+  request: { query: string; topics: string[] | null; limit: number };
+  acceptable_sources: string[];
+  evidence_points: Array<{ point_id: string; description: string; phrases: string[]; required: boolean }>;
+  origin: { kind: string; finding_id: string | null; note: string };
+  review: { status: "pending" | "approved"; reviewed_at: string | null; note: string };
+  notes: string;
+}
+
+export interface DatasetResponse {
+  meta: { dataset_id: string; version: string; title: string; description: string; scenario: string };
+  sha256: string;
+  directory: string;
+  errors: Array<{ file: string; error: string }>;
+  cases: EvalCase[];
+}
+
+export interface Draft {
+  draft_id: string;
+  finding_id: string;
+  data_class: string;
+  status: "draft" | "promoted";
+  created_at: string;
+  updated_at: string;
+  case: EvalCase;
+  validation_errors: string[];
+  todo: string[];
+  promoted_case_id: string | null;
 }
 
 export interface TraceDetailResponse {

@@ -6,6 +6,7 @@ kept in QUALITY_LOCAL_DIR/usage; the slot is reserved before the request so fail
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import threading
@@ -55,7 +56,12 @@ def is_local() -> bool:
     """Ollama or any loopback endpoint counts as a local model: no per-record confirmation needed."""
     cfg = config()
     host = urllib.parse.urlsplit(cfg["base_url"]).hostname or ""
-    return cfg.get("provider") == "ollama" or host in _LOOPBACK_HOSTS
+    if cfg.get("provider") == "ollama" or host in _LOOPBACK_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _usage_path():

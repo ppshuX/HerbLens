@@ -320,6 +320,8 @@ class LlmClientTests(QualityTestCase):
             self.assertTrue(llm.is_local())
         with override_settings(QUALITY_LLM=REMOTE_LLM):
             self.assertFalse(llm.is_local())
+        with override_settings(QUALITY_LLM={**REMOTE_LLM, "base_url": "http://127.0.0.2:9000/v1"}):
+            self.assertTrue(llm.is_local())
         with self.assertRaises(llm.LLMUnavailable):
             llm.chat_json("s", "u", purpose="evaluation")
 

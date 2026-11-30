@@ -90,6 +90,10 @@ def dataset_dir() -> Path:
     return Path(settings.QUALITY_DATASET_DIR)
 
 
+# Review metadata and descriptive text do not change what is evaluated, so they stay out of the hash.
+_HASH_EXCLUDED_FIELDS = {"review", "notes", "origin", "title"}
+
+
 def _canonical(data: Any) -> bytes:
     return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -104,7 +108,7 @@ def load_dataset(directory: Path | None = None) -> dict[str, Any]:
 
     cases: list[EvalCase] = []
     errors: list[dict[str, str]] = []
-    digest = hashlib.sha256(_canonical(meta.model_dump()))
+    digest = hashlib.sha256(_canonical({"dataset_id": meta.dataset_id}))
     for path in sorted((directory / "cases").glob("*.json")):
         try:
             case = EvalCase.model_validate(storage.read_json(path))
@@ -115,7 +119,7 @@ def load_dataset(directory: Path | None = None) -> dict[str, Any]:
             errors.append({"file": path.name, "error": f"文件名应为 {case.case_id}.json"})
             continue
         cases.append(case)
-        digest.update(_canonical(case.model_dump()))
+        digest.update(_canonical(case.model_dump(exclude=_HASH_EXCLUDED_FIELDS)))
 
     seen: set[str] = set()
     for case in cases:

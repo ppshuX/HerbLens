@@ -1,6 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api, errorText } from "../api";
 import { candidateOutcomeLabel, formatMs, restoreLabel, shortHash } from "../labels";
+import { cleanDiagnosis, emptyDiagnosis } from "../diagnosis";
+
+describe("diagnosis form helpers", () => {
+  it("drops blank list rows before submitting", () => {
+    const d = emptyDiagnosis();
+    d.summary = "  摘录不含组合条件 ";
+    d.evidence.push({ ref: "", observation: " " }, { ref: "ev-1", observation: "只给了证候段落" });
+    d.root_cause_hypotheses.push({ hypothesis: "只取一个段落", verification: "" });
+    d.suggestions.push({ action: "", expected_effect: "x" });
+    const cleaned = cleanDiagnosis(d);
+    expect(cleaned.summary).toBe("摘录不含组合条件");
+    expect(cleaned.evidence).toEqual([{ ref: "ev-1", observation: "只给了证候段落" }]);
+    expect(cleaned.root_cause_hypotheses).toEqual([]);
+    expect(cleaned.suggestions).toEqual([]);
+  });
+});
 
 describe("labels", () => {
   it("maps known enum values and keeps unknown ones", () => {

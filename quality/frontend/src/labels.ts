@@ -94,6 +94,19 @@ const CATEGORY: Record<string, string> = {
   version_diff: "版本差异",
   terminology: "术语边界",
   knowledge_gap: "知识缺口",
+  badcase_retrieval: "Badcase · 检索",
+  badcase_evidence_delivery: "Badcase · 证据提供",
+  badcase_citation: "Badcase · 引用",
+  badcase_knowledge_base: "Badcase · 知识库",
+  badcase_other: "Badcase · 其他",
+};
+
+const FINDING_STATUS: Record<string, string> = {
+  pending_review: "待审核",
+  rejected: "已驳回",
+  badcase_open: "Badcase · 待解决",
+  resolved: "已解决",
+  wont_fix: "不修复",
 };
 
 const CASE_TYPE: Record<string, string> = {
@@ -129,6 +142,14 @@ export const changeLabel = (v?: string | null) => pick(CHANGE, v);
 export const categoryLabel = (v?: string | null) => pick(CATEGORY, v);
 export const caseTypeLabel = (v?: string | null) => pick(CASE_TYPE, v);
 export const runStatusLabel = (v?: string | null) => pick(RUN_STATUS, v);
+export const findingStatusLabel = (v?: string | null) => pick(FINDING_STATUS, v);
+
+export function findingStatusClass(v?: string | null): string {
+  if (v === "pending_review") return "chip--amber";
+  if (v === "badcase_open") return "chip--danger";
+  if (v === "resolved") return "chip--herb";
+  return "";
+}
 
 export function verdictClass(v?: string | null): string {
   if (v === "pass") return "chip--herb";

@@ -6,6 +6,8 @@ import {
   currentLabel,
   dataClassLabel,
   decisionLabel,
+  findingStatusClass,
+  findingStatusLabel,
   formatMs,
   formatTime,
   layerLabel,
@@ -14,6 +16,7 @@ import {
   shortHash,
 } from "../labels";
 import TraceCallCard from "../components/TraceCallCard.vue";
+import TraceFindings from "../components/TraceFindings.vue";
 
 const list = ref<TraceListResponse | null>(null);
 const listError = ref("");
@@ -144,6 +147,9 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
             <span class="list__title">{{ formatTime(t.started_at) }}</span>
             <span class="chip" :class="t.data_class === 'real' ? 'chip--amber' : ''">{{ dataClassLabel(t.data_class) }}</span>
             <span v-if="t.has_outcome" class="chip chip--herb">收束结果</span>
+            <span v-for="(s, i) in t.finding_statuses" :key="i" class="chip" :class="findingStatusClass(s)">
+              {{ findingStatusLabel(s) }}
+            </span>
           </div>
           <div class="small muted">
             {{ t.phases.map(phaseLabel).join("、") }} · {{ t.call_count }} 次调用 · {{ t.hit_count }} 条命中
@@ -209,6 +215,8 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
             </table>
           </div>
         </div>
+
+        <TraceFindings :trace-id="bundle.trace_id" :data-class="bundle.data_class" />
 
         <div v-if="outcome" class="panel">
           <div class="panel__head">

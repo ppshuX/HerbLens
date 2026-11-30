@@ -11,7 +11,7 @@ from django.conf import settings
 from django.http import HttpRequest, JsonResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from qe import dataset, evaluation, herblens, llm, storage, traces
+from qe import curation, dataset, evaluation, findings, herblens, llm, storage, traces
 from qe.herblens import HerbLensError, HerbLensUnavailable
 
 
@@ -105,6 +105,9 @@ def status_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
 def traces_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
     bundles, malformed = traces.load_bundles()
     items = [traces.summarize(b) for b in bundles]
+    finding_index = findings.by_trace()
+    for item in items:
+        item["finding_statuses"] = finding_index.get(item["trace_id"], [])
     phase = request.GET.get("phase", "")
     signal = request.GET.get("signal", "")
     if phase:
@@ -184,3 +187,106 @@ def run_baseline_view(request: HttpRequest, body: dict[str, Any], run_id: str) -
 def runs_compare_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
     base, target = request.GET.get("base", ""), request.GET.get("target", "")
     return evaluation.compare(storage.check_id(base), storage.check_id(target))
+
+
+# --------------------------------------------------------------------------- problem records
+
+
+def _str(body: dict[str, Any], key: str, limit: int = 2000) -> str:
+    value = body.get(key, "")
+    if not isinstance(value, str) or len(value) > limit:
+        raise ValueError(f"{key} 必须是不超过 {limit} 字的字符串")
+    return value
+
+
+@api("GET")
+def diagnosis_preview_view(request: HttpRequest, body: dict[str, Any], trace_id: str) -> dict[str, Any]:
+    return findings.preview(trace_id)
+
+
+@api("POST")
+def diagnose_view(request: HttpRequest, body: dict[str, Any], trace_id: str) -> dict[str, Any]:
+    confirm = body.get("confirm_payload_sha256")
+    if confirm is not None and not isinstance(confirm, str):
+        raise ValueError("confirm_payload_sha256 必须是字符串")
+    return {"finding": findings.diagnose(trace_id, confirm)}
+
+
+@api("POST")
+def manual_finding_view(request: HttpRequest, body: dict[str, Any], trace_id: str) -> dict[str, Any]:
+    return {"finding": findings.create_manual(trace_id, body)}
+
+
+@api("GET")
+def findings_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "findings": findings.list_findings(request.GET.get("status", ""), request.GET.get("trace_id", "")),
+        "taxonomy": findings.TAXONOMY,
+        "layer_labels": findings.LAYER_LABELS,
+        "status_labels": findings.STATUS_LABELS,
+    }
+
+
+@api("GET")
+def finding_detail_view(request: HttpRequest, body: dict[str, Any], finding_id: str) -> dict[str, Any]:
+    finding = storage.load_object("findings", storage.check_id(finding_id))
+    return {"finding": finding, "trace_available": traces.find_bundle(finding["trace_id"]) is not None}
+
+
+@api("POST")
+def finding_review_view(request: HttpRequest, body: dict[str, Any], finding_id: str) -> dict[str, Any]:
+    final = body.get("final")
+    if final is not None and not isinstance(final, dict):
+        raise ValueError("final 必须是 JSON 对象")
+    return {
+        "finding": findings.review(
+            storage.check_id(finding_id), _str(body, "decision", 40), _str(body, "comment"), final
+        )
+    }
+
+
+@api("POST")
+def finding_resolve_view(request: HttpRequest, body: dict[str, Any], finding_id: str) -> dict[str, Any]:
+    run_id = body.get("run_id") or None
+    if run_id is not None and not isinstance(run_id, str):
+        raise ValueError("run_id 必须是字符串")
+    return {
+        "finding": findings.resolve(storage.check_id(finding_id), _str(body, "status", 40), _str(body, "note"), run_id)
+    }
+
+
+@api("POST")
+def finding_draft_view(request: HttpRequest, body: dict[str, Any], finding_id: str) -> dict[str, Any]:
+    return {"draft": curation.make_draft(storage.check_id(finding_id))}
+
+
+# --------------------------------------------------------------------------- case drafts and review
+
+
+@api("GET")
+def drafts_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
+    return {"drafts": curation.list_drafts()}
+
+
+@api("GET", "POST")
+def draft_detail_view(request: HttpRequest, body: dict[str, Any], draft_id: str) -> dict[str, Any]:
+    storage.check_id(draft_id)
+    if request.method == "POST":
+        return {"draft": curation.update_draft(draft_id, body.get("case"))}
+    return {"draft": storage.load_object("drafts", draft_id)}
+
+
+@api("POST")
+def draft_promote_view(request: HttpRequest, body: dict[str, Any], draft_id: str) -> dict[str, Any]:
+    return curation.promote_draft(
+        storage.check_id(draft_id), body.get("confirm_synthetic") is True, _str(body, "note", 500)
+    )
+
+
+@api("POST")
+def case_approve_view(request: HttpRequest, body: dict[str, Any], case_id: str) -> dict[str, Any]:
+    return {
+        "case": curation.approve_case(
+            storage.check_id(case_id), body.get("confirm_synthetic") is True, _str(body, "note", 500)
+        )
+    }
