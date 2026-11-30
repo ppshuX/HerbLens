@@ -43,6 +43,8 @@ async function openPreview() {
     error.value = errorText(err);
   } finally {
     busy.value = false;
+    // The shown count comes from the shared status, which may predate calls made elsewhere.
+    await refreshStatus();
   }
 }
 
