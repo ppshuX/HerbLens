@@ -170,6 +170,15 @@ export function percent(value?: number | null): string {
   return `${Math.round(value * 1000) / 10}%`;
 }
 
+/** Mirrors qe.traces.describe_dropped: real records never store the model's citation text. */
+export function describeDropped(ref: string | { chars: number; doc_ids: string[]; unknown_doc_id_count: number; text?: string }): string {
+  if (typeof ref === "string") return ref;
+  if (ref.text) return ref.text;
+  const docs = ref.doc_ids.length ? ref.doc_ids.join("、") : "无已知文献";
+  const unknown = ref.unknown_doc_id_count ? `，另有 ${ref.unknown_doc_id_count} 个未知文献编号` : "";
+  return `未记录原文（${ref.chars} 字，提及 ${docs}${unknown}）`;
+}
+
 export function formatTime(iso?: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);

@@ -6,6 +6,7 @@ import {
   currentLabel,
   dataClassLabel,
   decisionLabel,
+  describeDropped,
   findingStatusClass,
   findingStatusLabel,
   formatMs,
@@ -251,8 +252,11 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
             <div v-if="outcome.dropped_references.length">
               <div class="section-title">被剔除的引用（{{ outcome.dropped_references.length }}）</div>
               <ul class="small" style="margin: 0; padding-left: 18px; color: var(--danger-text)">
-                <li v-for="r in outcome.dropped_references" :key="r">{{ r }}</li>
+                <li v-for="(r, i) in outcome.dropped_references" :key="i">{{ describeDropped(r) }}</li>
               </ul>
+              <div v-if="bundle.data_class === 'real'" class="small muted">
+                被剔除的引用是模型自由文本，可能复述证候或患者信息，真实记录只保留长度与提及的已知文献编号。
+              </div>
             </div>
             <div v-if="outcome.candidate_directions.length">
               <div class="section-title">候选方向</div>

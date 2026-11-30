@@ -3,8 +3,8 @@
 Only formal-mode turns receive a trace_id, so temporary chats never reach this module. Recording
 follows DEBUG (HERBLENS_RETRIEVAL_TRACE=0 turns it off), never raises into the conversation, and
 keeps data minimal:
-- query text, extracted terms and syndrome directions are written only when the environment
-  declares synthetic data (HERBLENS_TRACE_DATA_CLASS=synthetic);
+- query text, extracted terms, syndrome directions and the model's raw citation text are written
+  only when the environment declares synthetic data (HERBLENS_TRACE_DATA_CLASS=synthetic);
 - full knowledge bodies are kept as fingerprints, while excerpts actually shown to the model are
   stored verbatim so historical evidence stays distinguishable from later knowledge edits;
 - user messages, dialogue and original-document local text are never written.
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 SCHEMA = "herblens.retrieval.v1"
 _TRACE_FILE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\.jsonl$")
+_DOC_ID_RE = re.compile(r"doc-[a-z0-9][a-z0-9-]*")
 _write_lock = threading.Lock()
 _pruned: set[str] = set()
 logger = logging.getLogger(__name__)
@@ -213,6 +214,23 @@ def _document_payload(
     }
 
 
+def _dropped_reference(ref: str, known_doc_ids: set[str], synthetic: bool) -> dict[str, Any]:
+    """A model citation that failed validation.
+
+    It is model free text and may restate syndrome names or patient facts, so real records keep
+    only its length and which known document ids it mentions; the text itself is synthetic-only.
+    """
+    mentioned = list(dict.fromkeys(_DOC_ID_RE.findall(ref)))
+    item: dict[str, Any] = {
+        "chars": len(ref),
+        "doc_ids": [doc_id for doc_id in mentioned if doc_id in known_doc_ids],
+        "unknown_doc_id_count": sum(1 for doc_id in mentioned if doc_id not in known_doc_ids),
+    }
+    if synthetic:
+        item["text"] = ref
+    return item
+
+
 def _convergence_payload(
     *,
     raw: ConvergenceAssessment,
@@ -223,18 +241,22 @@ def _convergence_payload(
     synthetic: bool,
 ) -> dict[str, Any]:
     model_refs = [ref.strip() for ref in raw.professional_references if ref.strip()]
+    # Grounded references are verbatim system source labels, so they are safe to keep.
     grounded_refs = list(grounded.professional_references)
+    known_doc_ids = set(_DOC_ID_RE.findall(" ".join(citations_after)))
     if synthetic:
         directions = [cand.model_dump() for cand in grounded.candidate_directions]
     else:
         directions = [{"tendency_level": cand.tendency_level} for cand in grounded.candidate_directions]
-    return {
+    payload: dict[str, Any] = {
         "event": "convergence.outcome",
         "citations_before": list(citations_before),
         "citations_after": list(citations_after),
-        "model_references": model_refs,
+        "model_reference_count": len(model_refs),
         "grounded_references": grounded_refs,
-        "dropped_references": [ref for ref in model_refs if ref not in grounded_refs],
+        "dropped_references": [
+            _dropped_reference(ref, known_doc_ids, synthetic) for ref in model_refs if ref not in grounded_refs
+        ],
         "model_decision": raw.decision,
         "decision": grounded.decision,
         "convergence_mode": grounded.convergence_mode,
@@ -243,6 +265,9 @@ def _convergence_payload(
         "limitations_count": len(grounded.limitations),
         "latency_ms": round(latency_ms, 2),
     }
+    if synthetic:
+        payload["model_references"] = model_refs
+    return payload
 
 
 def _prune_old_files(directory: Path, today: date) -> None:

@@ -38,6 +38,17 @@ def label_doc_id(label: str) -> str:
     return tail if tail.startswith("doc-") else ""
 
 
+def describe_dropped(ref: str | dict[str, Any]) -> str:
+    """Dropped citations are model free text; real records only keep their length and known doc ids."""
+    if isinstance(ref, str):
+        return ref
+    if ref.get("text"):
+        return ref["text"]
+    docs = "、".join(ref.get("doc_ids") or []) or "无已知文献"
+    unknown = f"，另有 {ref['unknown_doc_id_count']} 个未知文献编号" if ref.get("unknown_doc_id_count") else ""
+    return f"未记录原文（{ref.get('chars', 0)} 字，提及 {docs}{unknown}）"
+
+
 def read_events(trace_dir: Path | None = None) -> tuple[list[dict[str, Any]], int]:
     directory = Path(trace_dir or settings.QUALITY_TRACE_DIR)
     events: list[dict[str, Any]] = []
@@ -124,7 +135,8 @@ def compute_signals(bundle: dict[str, Any], current: dict[str, str | None] | Non
         if unread:
             signals.append(_signal("STAGE3_REFERENCE_WITHOUT_BODY", "；".join(unread)))
         if outcome.get("dropped_references"):
-            signals.append(_signal("CITATION_DROPPED", "；".join(outcome["dropped_references"])))
+            detail = "；".join(describe_dropped(ref) for ref in outcome["dropped_references"])
+            signals.append(_signal("CITATION_DROPPED", detail))
         if outcome.get("no_grounded_reference"):
             signals.append(_signal("NO_GROUNDED_REFERENCE"))
 

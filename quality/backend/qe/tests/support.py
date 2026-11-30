@@ -141,7 +141,7 @@ class FakeHerbLens:
             "diagnostics": {"candidates": []},
         }
 
-    def knowledge(self, knowledge_id: str, *, include_unverified: bool = False) -> dict[str, Any] | None:
+    def knowledge(self, knowledge_id: str) -> dict[str, Any] | None:
         if self.unavailable:
             raise HerbLensUnavailable("无法连接 HerbLens（测试）")
         if knowledge_id not in self.bodies:
@@ -252,7 +252,7 @@ def outcome_event(
     event.update(
         {
             "event": "convergence.outcome",
-            "model_references": grounded + list(dropped or []),
+            "model_reference_count": len(grounded) + len(dropped or []),
             "grounded_references": grounded,
             "dropped_references": list(dropped or []),
             "decision": "converge",

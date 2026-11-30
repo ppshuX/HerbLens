@@ -88,10 +88,6 @@ def save_object(kind: str, object_id: str, data: dict[str, Any]) -> None:
     write_json(local_dir(kind) / f"{check_id(object_id)}.json", data)
 
 
-def delete_object(kind: str, object_id: str) -> None:
-    (local_dir(kind) / f"{check_id(object_id)}.json").unlink(missing_ok=True)
-
-
 def list_objects(kind: str) -> list[dict[str, Any]]:
     items = []
     for path in sorted(local_dir(kind).glob("*.json"), reverse=True):

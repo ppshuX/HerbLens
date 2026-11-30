@@ -2,8 +2,9 @@
 
 Every route answers 404 unless DEBUG is on, HERBLENS_QUALITY_API_TOKEN is set, the caller is on
 loopback, and the request carries the matching X-HerbLens-Quality-Token header. Search goes through
-the same KnowledgeRetrievalService the Agent tools use, is not recorded as a runtime trace, and no
-response includes original-document local text.
+the same KnowledgeRetrievalService the Agent tools use with the same parameters as
+search_shared_knowledge (query, topics, limit), is not recorded as a runtime trace, and only entries
+eligible for formal retrieval are exposed. No response includes original-document local text.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ TOOL_DEFAULT_LIMIT = 3
 TOOL_MAX_LIMIT = 5
 MAX_QUERY_CHARS = 2000
 _LOOPBACK_ADDRS = frozenset({"127.0.0.1", "::1"})
-_ALLOWED_FILTER_KEYS = frozenset({"entry_type", "review_status", "doc_id"})
+_SEARCH_FIELDS = frozenset({"query", "topics", "limit", "include_content"})
 
 _RUNTIME_DIR = Path(__file__).resolve().parent
 _RETRIEVAL_CODE_PATHS = (
@@ -191,6 +192,9 @@ def quality_search_view(request: HttpRequest) -> JsonResponse:
         return _json({"error": "invalid JSON body"}, status=400)
     if not isinstance(body, dict):
         return _json({"error": "JSON object required"}, status=400)
+    unknown = sorted(set(body) - _SEARCH_FIELDS)
+    if unknown:
+        return _json({"error": f"unsupported fields {unknown}; allowed: {sorted(_SEARCH_FIELDS)}"}, status=400)
 
     query = body.get("query")
     if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY_CHARS:
@@ -198,11 +202,6 @@ def quality_search_view(request: HttpRequest) -> JsonResponse:
     topics = body.get("topics")
     if topics is not None and (not isinstance(topics, list) or not all(isinstance(t, str) for t in topics)):
         return _json({"error": "topics must be a list of strings"}, status=400)
-    filters = body.get("filters") or {}
-    if not isinstance(filters, dict) or set(filters) - _ALLOWED_FILTER_KEYS or not all(
-        isinstance(v, str) for v in filters.values()
-    ):
-        return _json({"error": f"filters may only contain string values for {sorted(_ALLOWED_FILTER_KEYS)}"}, status=400)
     raw_limit = body.get("limit", TOOL_DEFAULT_LIMIT)
     if not isinstance(raw_limit, int) or isinstance(raw_limit, bool):
         return _json({"error": "limit must be an integer"}, status=400)
@@ -211,7 +210,8 @@ def quality_search_view(request: HttpRequest) -> JsonResponse:
 
     service = resolve_active_retrieval_service()
     started = time.perf_counter()
-    result = service.search_knowledge(query, topics=topics, filters=filters, limit=limit)
+    # Same call as search_shared_knowledge, so evaluation measures exactly what the model gets.
+    result = service.search_knowledge(query=query, topics=topics, limit=limit)
     latency_ms = round((time.perf_counter() - started) * 1000, 2)
 
     hits = []
@@ -239,7 +239,7 @@ def quality_search_view(request: HttpRequest) -> JsonResponse:
             "schema": API_SCHEMA,
             "backend": result.backend_name,
             "latency_ms": latency_ms,
-            "request": {"query": query, "topics": topics, "filters": filters, "limit": limit},
+            "request": {"query": query, "topics": topics, "limit": limit},
             "result": {
                 "hits": hits,
                 "sufficient_local_hits": result.sufficient_local_hits,
@@ -259,8 +259,8 @@ def quality_knowledge_view(request: HttpRequest, knowledge_id: str) -> JsonRespo
         return denied
     if request.method != "GET":
         return _json({"error": "GET required"}, status=405)
-    include_unverified = request.GET.get("include_unverified") == "1"
-    detail = resolve_active_retrieval_service().get_knowledge(knowledge_id, include_unverified=include_unverified)
+    # Same gate as get_knowledge: draft or unverified entries are never exposed.
+    detail = resolve_active_retrieval_service().get_knowledge(knowledge_id, include_unverified=False)
     if detail is None:
         return _json({"error": "knowledge_not_found", "knowledge_id": knowledge_id}, status=404)
     return _json(

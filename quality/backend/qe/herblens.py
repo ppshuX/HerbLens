@@ -82,10 +82,9 @@ class HerbLensClient:
             {"query": query, "topics": topics, "limit": limit, "include_content": include_content},
         )
 
-    def knowledge(self, knowledge_id: str, *, include_unverified: bool = False) -> dict[str, Any] | None:
+    def knowledge(self, knowledge_id: str) -> dict[str, Any] | None:
+        """Current body of an entry eligible for formal retrieval; None if absent or not eligible."""
         path = f"/api/internal/quality/knowledge/{urllib.parse.quote(knowledge_id)}/"
-        if include_unverified:
-            path += "?include_unverified=1"
         try:
             return self._request("GET", path)
         except HerbLensError as exc:

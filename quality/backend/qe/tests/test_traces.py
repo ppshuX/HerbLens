@@ -95,6 +95,12 @@ class SignalTests(QualityTestCase):
         bundle = self.bundle([search_event("t"), outcome_event("t", grounded=[], dropped=["伪造出处（2099）"])])
         self.assertEqual(codes(bundle), {"CITATION_DROPPED", "NO_GROUNDED_REFERENCE"})
 
+    def test_real_dropped_citations_are_described_without_text(self) -> None:
+        dropped = [{"chars": 58, "doc_ids": [DOC_S1], "unknown_doc_id_count": 1}, {"chars": 9, "doc_ids": [], "unknown_doc_id_count": 0, "text": "合成引用"}]
+        bundle = self.bundle([search_event("t"), outcome_event("t", dropped=dropped)])
+        detail = next(s["detail"] for s in traces.compute_signals(bundle) if s["code"] == "CITATION_DROPPED")
+        self.assertEqual(detail, f"未记录原文（58 字，提及 {DOC_S1}，另有 1 个未知文献编号）；合成引用")
+
     def test_filter_and_limit_signals_carry_knowledge_ids(self) -> None:
         bundle = self.bundle(
             [

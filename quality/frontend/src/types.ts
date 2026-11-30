@@ -128,13 +128,22 @@ export interface TraceCall {
   latency_ms: number;
 }
 
+/** A citation that failed validation; real records keep no text, only length and known doc ids. */
+export interface DroppedReference {
+  chars: number;
+  doc_ids: string[];
+  unknown_doc_id_count: number;
+  text?: string;
+}
+
 export interface TraceOutcome {
   ts: string;
   citations_before: string[];
   citations_after: string[];
-  model_references: string[];
+  model_references?: string[];
+  model_reference_count?: number;
   grounded_references: string[];
-  dropped_references: string[];
+  dropped_references: Array<string | DroppedReference>;
   model_decision?: string;
   decision: string;
   convergence_mode: string;

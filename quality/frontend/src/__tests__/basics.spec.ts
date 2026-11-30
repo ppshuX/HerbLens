@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api, errorText } from "../api";
-import { candidateOutcomeLabel, formatMs, restoreLabel, shortHash } from "../labels";
+import { candidateOutcomeLabel, describeDropped, formatMs, restoreLabel, shortHash } from "../labels";
 import { cleanDiagnosis, emptyDiagnosis } from "../diagnosis";
 
 describe("diagnosis form helpers", () => {
@@ -24,6 +24,14 @@ describe("labels", () => {
     expect(candidateOutcomeLabel("gated_future")).toBe("gated_future");
     expect(restoreLabel("unrecoverable")).toBe("无法还原");
     expect(restoreLabel(undefined)).toBe("—");
+  });
+
+  it("describes dropped citations without exposing real text", () => {
+    expect(describeDropped({ chars: 58, doc_ids: ["doc-a"], unknown_doc_id_count: 1 })).toBe(
+      "未记录原文（58 字，提及 doc-a，另有 1 个未知文献编号）",
+    );
+    expect(describeDropped({ chars: 4, doc_ids: [], unknown_doc_id_count: 0, text: "合成引用" })).toBe("合成引用");
+    expect(describeDropped("旧格式字符串")).toBe("旧格式字符串");
   });
 
   it("formats durations and hashes", () => {

@@ -34,6 +34,7 @@ from agent_runtime.tests_runtime import (
     _read_sse_response,
 )
 from knowledge.management.commands.seed_piman_pilot import seed_piman_pilot_data
+from knowledge.models import KnowledgeEntry
 
 TOKEN = "local-quality-token"
 REPORT_TURNS = (
@@ -146,13 +147,19 @@ class RetrievalTraceTests(TransactionTestCase):
             self.assertEqual(outcome["phase"], "convergence")
             self.assertEqual(outcome["session_ref"], search["session_ref"])
             self.assertNotEqual(outcome["trace_id"], search["trace_id"])
-            self.assertIn("从未查阅的伪造专家共识（2099）", outcome["dropped_references"])
+            # A dropped citation is model free text: real records keep its shape, never its words.
+            self.assertEqual(
+                outcome["dropped_references"], [{"chars": len("从未查阅的伪造专家共识（2099）"), "doc_ids": [], "unknown_doc_id_count": 0}]
+            )
+            self.assertNotIn("model_references", outcome)
+            self.assertEqual(outcome["model_reference_count"], len(outcome["grounded_references"]) + 1)
             self.assertTrue(outcome["grounded_references"])
+            self.assertTrue(set(outcome["grounded_references"]) <= set(outcome["citations_after"]))
             self.assertTrue(outcome["citations_before"])
             self.assertTrue(all(set(d) == {"tendency_level"} for d in outcome["candidate_directions"]))
 
-            # User messages and the model's syndrome conclusions never reach the trace file.
-            for leaked in ("近两周饭后胃胀", "口苦，大便黏滞不爽", "饭后不适", "痰湿内阻 脾胃湿热 鉴别"):
+            # User messages, the model's syndrome conclusions and its raw citations never reach the file.
+            for leaked in ("近两周饭后胃胀", "口苦，大便黏滞不爽", "饭后不适", "痰湿内阻 脾胃湿热 鉴别", "伪造专家共识"):
                 self.assertNotIn(leaked, raw)
 
             # Trace fingerprints line up with the internal API so Quality can tell history from now.
@@ -174,6 +181,16 @@ class RetrievalTraceTests(TransactionTestCase):
             direction = outcome["candidate_directions"][0]
             self.assertEqual(direction["name"], "脾胃湿热证")
             self.assertIn("饭后不适", direction["supporting_evidence"])
+            self.assertIn("从未查阅的伪造专家共识（2099）", outcome["model_references"])
+            self.assertEqual(outcome["dropped_references"][0]["text"], "从未查阅的伪造专家共识（2099）")
+
+    def test_dropped_citation_keeps_only_known_document_ids(self) -> None:
+        from agent_runtime.retrieval_trace import _dropped_reference
+
+        known = {"doc-piman-consensus-2023"}
+        ref = "痞满共识 · doc-piman-consensus-2023（经条目：患者口苦、便黏）；伪造 · doc-made-up-2099"
+        item = _dropped_reference(ref, known, synthetic=False)
+        self.assertEqual(item, {"chars": len(ref), "doc_ids": ["doc-piman-consensus-2023"], "unknown_doc_id_count": 1})
 
     def test_stage3_retrieval_is_tagged_as_convergence_phase(self) -> None:
         with tempfile.TemporaryDirectory() as tmp, override_settings(DEBUG=True, RETRIEVAL_TRACE_DIR=tmp):
@@ -315,7 +332,8 @@ class QualityInternalApiTests(TestCase):
     def test_search_validates_input_and_clamps_limit(self) -> None:
         self.assertEqual(self._search({"query": "痞满", "limit": 50}).json()["request"]["limit"], 5)
         self.assertEqual(self._search({"query": ""}).status_code, 400)
-        self.assertEqual(self._search({"query": "痞满", "filters": {"bad": "x"}}).status_code, 400)
+        # Only the search_shared_knowledge parameters are accepted; filters are not part of the tool.
+        self.assertEqual(self._search({"query": "痞满", "filters": {"entry_type": "syndrome"}}).status_code, 400)
         self.assertEqual(self._search({"query": "痞满", "limit": "3"}).status_code, 400)
 
     def test_meta_and_knowledge_expose_versions_without_local_text(self) -> None:
@@ -332,4 +350,15 @@ class QualityInternalApiTests(TestCase):
         missing = self._get("/api/internal/quality/knowledge/kn-not-exist/")
         self.assertEqual(missing.status_code, 404)
         self.assertEqual(missing.json()["error"], "knowledge_not_found")
+
+        # Draft entries stay hidden exactly as in get_knowledge, whatever the query string says.
+        KnowledgeEntry.objects.create(
+            entry_id="kn-draft-probe",
+            title="未核验草稿探针",
+            markdown_path="knowledge/curated/piman/draft-probe.md",
+            review_status=KnowledgeEntry.ReviewStatus.DRAFT,
+            index_status=KnowledgeEntry.IndexStatus.NOT_INDEXED,
+        )
+        for suffix in ("", "?include_unverified=1"):
+            self.assertEqual(self._get(f"/api/internal/quality/knowledge/kn-draft-probe/{suffix}").status_code, 404)
         self.assertNotIn("local_text", json.dumps(meta) + json.dumps(detail))
