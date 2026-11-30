@@ -15,9 +15,104 @@ Evidence & separation guarantee:
 
 from __future__ import annotations
 
-from typing import Literal, Sequence
+from typing import Any, Literal, Sequence
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+ContextItemType = Literal[
+    "fact",
+    "user_preference",
+    "formal_decision",
+    "pending_discussion",
+    "goal",
+    "progress",
+    "todo",
+    "open_issue",
+]
+
+ContextOpType = Literal[
+    "ADD",
+    "UPDATE",
+    "SUPERSEDE",
+    "ARCHIVE",
+    "DELETE",
+    "NO_OP",
+]
+
+AttachmentKind = Literal["image", "file", "audio"]
+MAX_ATTACHMENTS_PER_TURN = 4
+
+
+class AttachmentDescriptor(BaseModel):
+    """Reserved multimodal attachment metadata protocol (no binary/vision processing in PR #4A)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: AttachmentKind = Field(description="附件模态分类（image / file / audio）")
+    name: str = Field(min_length=1, max_length=120, description="展示用文件名")
+    mime_type: str = Field(min_length=3, max_length=80, description="标准 MIME 类型，如 image/jpeg")
+    size_bytes: int = Field(
+        ge=0,
+        le=20 * 1024 * 1024,
+        description="附件字节大小声明（上限 20MB）",
+    )
+    attachment_ref: str = Field(
+        default="",
+        max_length=160,
+        description="预留对象引用标识（PR #4A 不接入视觉模型、不存储二进制载荷）",
+    )
+
+
+def validate_attachments_payload(raw_attachments: object) -> list[dict[str, Any]]:
+    """Validate optional multimodal attachment metadata descriptors (max 4 items)."""
+    if raw_attachments is None:
+        return []
+    if not isinstance(raw_attachments, list):
+        raise ValueError("attachments must be a JSON array when provided")
+    if len(raw_attachments) > MAX_ATTACHMENTS_PER_TURN:
+        raise ValueError(f"attachments exceeds maximum count of {MAX_ATTACHMENTS_PER_TURN}")
+    validated: list[dict[str, Any]] = []
+    for item in raw_attachments:
+        if not isinstance(item, dict):
+            raise ValueError("each attachment entry must be a JSON object")
+        desc = AttachmentDescriptor.model_validate(item)
+        validated.append(desc.model_dump())
+    return validated
+
+
+class ContextMutationProposal(BaseModel):
+    """Incremental ChatContext mutation proposed by Observer Agent and audited by Django."""
+
+    op: ContextOpType = Field(description="增量动作：ADD / UPDATE / SUPERSEDE / ARCHIVE / DELETE / NO_OP")
+    target_item_id: str = Field(
+        default="",
+        max_length=64,
+        description="当 op 为 UPDATE / SUPERSEDE / ARCHIVE / DELETE 时必填的目标 item_id",
+    )
+    item_type: ContextItemType | None = Field(
+        default=None,
+        description="当 op 为 ADD / UPDATE / SUPERSEDE 时填写原子上下文类型",
+    )
+    content: str = Field(
+        default="",
+        max_length=500,
+        description="简洁客观的单条上下文陈述（不得把待讨论观点写成正式决定）",
+    )
+    reason: str = Field(
+        default="",
+        max_length=300,
+        description="本条提案的简要依据说明",
+    )
+
+
+class ObserverOutput(BaseModel):
+    """Structured output returned by Observer Graph for one observed ChatTurn."""
+
+    proposals: list[ContextMutationProposal] = Field(
+        default_factory=list,
+        description="针对当前 ChatSession 上下文条目的增量更新提案；若无值得持久化的新信息可返回空列表或 NO_OP",
+    )
 
 
 TendencyLevel = Literal[

@@ -11,8 +11,9 @@ from agent_runtime.knowledge_retrieval import KnowledgeRetrievalService
 
 
 class ConsultationStage:
-    """Explicit 4-stage + terminal consultation lifecycle states."""
+    """Lifecycle states for ordinary chat (`idle`) and per-consultation 4-stage execution."""
 
+    IDLE = "idle"
     OPENING = "opening"
     DYNAMIC_INQUIRY = "dynamic_inquiry"
     CONVERGENCE = "convergence"
@@ -26,20 +27,33 @@ class HerbLensDeps:
     """Request-scoped isolated dependencies injected via Pydantic AI RunContext."""
 
     session_id: str
-    skill_name: str
     skills_dir: Path
     retrieval_service: KnowledgeRetrievalService
-    stage: str = ConsultationStage.OPENING
+    active_skill: str = ""
+    pending_skill_offer: str = ""
+    offered_skill_this_turn: str = ""
+    stage: str = ConsultationStage.IDLE
+
+    # Layered Context Assembly inputs (read-only inside Main Graph)
+    user_instructions: str = ""
+    active_context_items: list[dict[str, str]] = field(default_factory=list)
+    # L5 slots reserved for PR #4B (kept empty in PR #4A)
+    ordinary_memory_items: list[str] = field(default_factory=list)
+    authorized_consultation_summaries: list[str] = field(default_factory=list)
+
     loaded_references: list[str] = field(default_factory=list)
     loaded_references_this_turn: set[str] = field(default_factory=set)
     compacted_references: set[str] = field(default_factory=set)
     citations_collected: list[str] = field(default_factory=list)
     evidence_records: list[dict[str, Any]] = field(default_factory=list)
     tool_audit_log: list[dict[str, Any]] = field(default_factory=list)
+
     # Safe default: never transmit `authorized_local` document fulltext to remote LLM providers.
     allow_authorized_local_fulltext: bool = False
-    # Callback wired by ConsultationService so emergency tool persists immediately inside tool call.
+    # Callback wired by runtime service so emergency tool persists immediately inside tool call.
     on_emergency_persist: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
+
+    # Scoped strictly to the current active consultation turn/sequence (never bricks whole session).
     emergency_triggered: bool = False
     emergency_reason: str = ""
     user_stopped: bool = False
@@ -47,6 +61,11 @@ class HerbLensDeps:
     concluding_this_turn: bool = False
     ready_for_convergence: bool = False
     ready_for_convergence_reason: str = ""
+
+    @property
+    def skill_name(self) -> str:
+        """Active Skill identifier for Skill toolsets (defaults to inquire-tree when invoked)."""
+        return self.active_skill or "inquire-tree"
 
     def record_citation(self, label: str) -> None:
         clean = label.strip()

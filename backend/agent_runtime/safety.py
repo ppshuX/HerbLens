@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,29 @@ _REPORT_INTENT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?:生成报告|出报告|整理报告|给我报告|总结报告|问诊报告)"),
 )
 
+_SKILL_TRIGGER_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"(?:开始|进入|开启|启动|做个|做一次|来一次|再做一次|帮我做|帮我进行|进行)"
+        r".{0,6}(?:中医问诊|辨证问诊|问诊)"
+    ),
+    re.compile(r"(?:帮我问诊|中医问诊吧|想问诊|再次问诊|重新问诊)"),
+)
+
+_OFFER_DECLINE_RE = re.compile(
+    r"(?:不用|不要|先不|暂不|不想|算了|不必|拒绝|不进入|不需要|先聊别的|不用问诊|不想问诊)"
+)
+
+_OFFER_ACCEPT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"^\s*(?:好|好的|好呀|好啊|可以|可以的|行|行的|同意|没问题|嗯|嗯嗯|开始|开始吧|进入吧|要的|需要|来吧|请开始)"
+        r"[！!。.~～\s]*$"
+    ),
+    re.compile(
+        r"(?:好的?.{0,4}(?:开始|进入|问诊)|可以.{0,4}(?:开始|进入|问诊)|"
+        r"同意.{0,6}(?:问诊|开始)|那就开始|进入问诊|开始问诊)"
+    ),
+)
+
 
 def _is_negated_match(text: str, start_idx: int) -> bool:
     """Return True ONLY when the negation directly or strictly enumeratively modifies this symptom."""
@@ -172,6 +196,46 @@ def check_user_stop_intent(
         )
 
     return UserStopCheckResult(is_stop_request=False, wants_report=wants_report)
+
+
+def check_explicit_skill_trigger(
+    user_message: str,
+    *,
+    explicit_start_skill: str = "",
+) -> str:
+    """Return 'inquire-tree' when the user explicitly asks to start a TCM consultation.
+
+    Respects explicit negations (e.g., '不想开始问诊', '先别做中医问诊') so refusals never trigger.
+    """
+    if explicit_start_skill and explicit_start_skill.strip():
+        return explicit_start_skill.strip()
+    text = (user_message or "").strip()
+    if not text:
+        return ""
+    if _find_affirmative_match(text, _SKILL_TRIGGER_PATTERNS) is not None:
+        return "inquire-tree"
+    return ""
+
+
+def check_skill_offer_response(
+    user_message: str,
+    *,
+    confirm_skill_offer: bool | None = None,
+) -> Literal["accepted", "declined", "unrelated"]:
+    """Classify user's reply to a pending Skill offer ('inquire-tree')."""
+    if confirm_skill_offer is True:
+        return "accepted"
+    if confirm_skill_offer is False:
+        return "declined"
+
+    text = (user_message or "").strip()
+    if not text:
+        return "unrelated"
+    if _OFFER_DECLINE_RE.search(text):
+        return "declined"
+    if _find_affirmative_match(text, _OFFER_ACCEPT_PATTERNS) is not None:
+        return "accepted"
+    return "unrelated"
 
 
 def build_emergency_guidance_text(reason: str) -> str:

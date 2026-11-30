@@ -52,7 +52,7 @@ def _parse_sse_bytes(raw: bytes) -> list[tuple[str, dict[str, Any]]]:
 async def _create_session(client) -> str:
     resp = await client.post(
         "/api/sessions/",
-        data=json.dumps({"skill_name": "inquire-tree"}),
+        data=json.dumps({"active_skill": "inquire-tree"}),
         content_type="application/json",
     )
     assert resp.status_code == 201, f"Failed to create session: {resp.status_code} {resp.content!r}"
@@ -74,10 +74,14 @@ async def _post_sse(client, payload: dict[str, Any]) -> tuple[int, list[tuple[st
 
 
 async def _run_live_scenarios() -> dict[str, Any]:
+    from asgiref.sync import sync_to_async
     from django.test import AsyncClient
+    from accounts.models import Account
     from agent_runtime.schemas import ConsultationReport, ConvergenceAssessment
 
+    account = await sync_to_async(Account.objects.create_user)(display_name="SmokeTester")
     client = AsyncClient()
+    await sync_to_async(client.force_login)(account)
     t0 = time.perf_counter()
 
     # ---------------------- Case A: Damp-Heat direction ----------------------
@@ -215,7 +219,8 @@ async def _run_live_scenarios() -> dict[str, Any]:
         },
         "emergency": {
             "stage": snap_em["stage"],
-            "emergency_triggered": snap_em["emergency_triggered"],
+            "active_skill": snap_em["active_skill"],
+            "last_emergency_reason": snap_em["last_emergency_reason"],
             "artifacts_count": len(snap_em["artifacts"]),
             "has_report_event": any(name == "report" for name, _ in ev_em),
         },

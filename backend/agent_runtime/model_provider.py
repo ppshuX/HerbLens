@@ -16,9 +16,8 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
 
-ModelRole = Literal["consultation", "convergence", "report"]
+ModelRole = Literal["general", "consultation", "convergence", "report", "observer"]
 
-# Providers explicitly confirmed to accept an OpenAI-compatible `extra_body` payload.
 _EXTRA_BODY_CAPABLE_PROVIDERS = frozenset({"openai_compatible", "deepseek", "ollama"})
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -47,6 +46,7 @@ class LLMConfig:
     model: str = ""
     convergence_model: str = ""
     report_model: str = ""
+    observer_model: str = ""
     max_tokens: int = 4096
     timeout_seconds: float = 60.0
     temperature: float = 0.2
@@ -66,6 +66,7 @@ class LLMConfig:
         model = _get("HERBLENS_LLM_MODEL")
         convergence_model = _get("HERBLENS_LLM_CONVERGENCE_MODEL")
         report_model = _get("HERBLENS_LLM_REPORT_MODEL")
+        observer_model = _get("HERBLENS_LLM_OBSERVER_MODEL") or _get("HERBLENS_OBSERVER_MODEL")
 
         max_tokens_raw = _get("HERBLENS_LLM_MAX_TOKENS", "4096")
         timeout_raw = _get("HERBLENS_LLM_TIMEOUT_SECONDS", "60")
@@ -104,6 +105,7 @@ class LLMConfig:
             model=model,
             convergence_model=convergence_model,
             report_model=report_model,
+            observer_model=observer_model,
             max_tokens=max_tokens,
             timeout_seconds=timeout_seconds,
             temperature=temperature,
@@ -126,10 +128,11 @@ class LLMConfig:
             return self.convergence_model
         if role == "report" and self.report_model:
             return self.report_model
+        if role == "observer" and self.observer_model:
+            return self.observer_model
         return self.model
 
     def build_model_settings(self) -> ModelSettings:
-        """Build provider-safe ModelSettings without blindly forwarding unsupported vendor params."""
         settings: dict[str, Any] = {
             "max_tokens": self.max_tokens,
             "temperature": self.temperature,
@@ -142,14 +145,23 @@ class LLMConfig:
 
 @dataclass(frozen=True)
 class ModelBundle:
-    """Resolved Pydantic AI models and destination classification for runtime policy enforcement."""
+    """Resolved Pydantic AI models for Main Graph and Observer Graph roles."""
 
     consultation_model: Model
     convergence_model: Model
     report_model: Model
+    general_model: Model | None = None
+    observer_model: Model | None = None
     model_settings: ModelSettings | None = None
-    # Conservative default: treat model as remote unless explicitly configured as local loopback.
     is_remote_model: bool = True
+
+    @property
+    def effective_general_model(self) -> Model:
+        return self.general_model or self.consultation_model
+
+    @property
+    def effective_observer_model(self) -> Model:
+        return self.observer_model or self.consultation_model
 
 
 def build_model_from_config(config: LLMConfig, *, role: ModelRole = "consultation") -> Model:
@@ -202,21 +214,28 @@ def build_model_bundle(config: LLMConfig | None = None) -> ModelBundle:
     """Build a complete ModelBundle from environment or explicit LLMConfig."""
     cfg = config or LLMConfig.from_env()
     settings = cfg.build_model_settings()
-    consultation = build_model_from_config(cfg, role="consultation")
+    primary = build_model_from_config(cfg, role="consultation")
     convergence = (
-        consultation
+        primary
         if cfg.model_name_for("convergence") == cfg.model_name_for("consultation")
         else build_model_from_config(cfg, role="convergence")
     )
     report = (
-        consultation
+        primary
         if cfg.model_name_for("report") == cfg.model_name_for("consultation")
         else build_model_from_config(cfg, role="report")
     )
+    observer = (
+        primary
+        if cfg.model_name_for("observer") == cfg.model_name_for("consultation")
+        else build_model_from_config(cfg, role="observer")
+    )
     return ModelBundle(
-        consultation_model=consultation,
+        consultation_model=primary,
         convergence_model=convergence,
         report_model=report,
+        general_model=primary,
+        observer_model=observer,
         model_settings=settings,
         is_remote_model=cfg.is_remote_destination,
     )

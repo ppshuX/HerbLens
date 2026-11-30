@@ -12,12 +12,14 @@ import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.test import TestCase, TransactionTestCase, override_settings
 from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from agent_runtime.conversation_service import ConsultationService, get_session_snapshot
+from accounts.models import Account
+from agent_runtime.conversation_service import ConsultationService, get_account_session_snapshot
 from agent_runtime.knowledge_retrieval import (
     KnowledgeRetrievalService,
     RetrievalResult,
@@ -244,19 +246,21 @@ class RuntimeKnowledgeBridgeTests(TransactionTestCase):
         service = ConsultationService(model_bundle=bundle)
 
         async def _run():
-            session, lock_token = await service.acquire_turn_session(
-                owner_key="test-owner:piman-hit",
-                skill_name="inquire-tree",
+            acc = await sync_to_async(Account.objects.create_user)()
+            session, lock_token, _, _ = await service.acquire_turn_session(
+                account=acc,
+                initial_skill="inquire-tree",
             )
             chunks = [
                 c
                 async for c in service.stream_turn(
+                    account=acc,
                     session=session,
                     lock_token=lock_token,
                     user_message="最近饭后胃胀，痰湿内阻和脾胃湿热怎么鉴别？",
                 )
             ]
-            snap = await get_session_snapshot(session.session_id, owner_key="test-owner:piman-hit")
+            snap = await get_account_session_snapshot(session.session_id, account=acc)
             return _parse_sse_frames(chunks), snap
 
         events, snap = asyncio.run(_run())
@@ -274,19 +278,21 @@ class RuntimeKnowledgeBridgeTests(TransactionTestCase):
         service = ConsultationService(model_bundle=bundle)
 
         async def _run():
-            session, lock_token = await service.acquire_turn_session(
-                owner_key="test-owner:bumei-miss",
-                skill_name="inquire-tree",
+            acc = await sync_to_async(Account.objects.create_user)()
+            session, lock_token, _, _ = await service.acquire_turn_session(
+                account=acc,
+                initial_skill="inquire-tree",
             )
             chunks = [
                 c
                 async for c in service.stream_turn(
+                    account=acc,
                     session=session,
                     lock_token=lock_token,
                     user_message="最近一个月入睡困难，心脾两虚和心肾不交怎么鉴别？",
                 )
             ]
-            snap = await get_session_snapshot(session.session_id, owner_key="test-owner:bumei-miss")
+            snap = await get_account_session_snapshot(session.session_id, account=acc)
             return _parse_sse_frames(chunks), snap
 
         events, snap = asyncio.run(_run())
@@ -325,13 +331,15 @@ class RuntimeKnowledgeBridgeTests(TransactionTestCase):
         service = ConsultationService(model_bundle=bundle, retrieval_service=custom_service)
 
         async def _run():
-            session, lock_token = await service.acquire_turn_session(
-                owner_key="test-owner:future-rag",
-                skill_name="inquire-tree",
+            acc = await sync_to_async(Account.objects.create_user)()
+            session, lock_token, _, _ = await service.acquire_turn_session(
+                account=acc,
+                initial_skill="inquire-tree",
             )
             chunks = [
                 c
                 async for c in service.stream_turn(
+                    account=acc,
                     session=session,
                     lock_token=lock_token,
                     user_message="痞满证候",

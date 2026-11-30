@@ -36,6 +36,7 @@ class SessionNotFoundError(LookupError):
 
 # User-facing progress labels hiding tool names, arguments, scores, chunks, and backend details.
 USER_SAFE_TOOL_STATUS: dict[str, str] = {
+    "offer_tcm_consultation": "正在评估是否建议开启专业问诊……",
     "read_skill_reference": "正在整理问诊思路……",
     "search_shared_knowledge": "正在核对专业资料……",
     "get_knowledge": "正在核对专业资料……",

@@ -1,122 +1,263 @@
-"""Django ASGI async views exposing owner-scoped session creation, SSE streaming, and inspection."""
+"""Django ASGI async views separating Formal Account Mode and Stateless Temporary Mode."""
 
 from __future__ import annotations
 
 import json
 import re
+from typing import Any
 
 from asgiref.sync import sync_to_async
 from django.http import HttpRequest, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import csrf_exempt
+from pydantic import ValidationError
 
+from accounts.models import Account
 from agent_runtime.conversation_service import (
-    ConsultationService,
-    create_owned_session,
-    get_session_snapshot,
+    ChatRuntimeService,
+    create_account_session,
+    get_account_session_context,
+    get_account_session_snapshot,
+    get_or_update_account_preferences,
+    list_account_sessions,
 )
+from agent_runtime.schemas import validate_attachments_payload
 from agent_runtime.skill_loader import load_skill
 from agent_runtime.streaming import (
     SessionBusyError,
     SessionNotFoundError,
     sanitize_error_for_client,
 )
+from agent_runtime.temporary_service import (
+    MAX_USER_MESSAGE_CHARS,
+    TemporaryChatService,
+    TemporaryInputValidationError,
+    validate_temporary_request_body,
+)
 
 
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 _SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+MAX_USER_INSTRUCTIONS_CHARS = 2000
+
+_ALLOWED_FORMAL_CHAT_KEYS = frozenset(
+    {
+        "session_id",
+        "message",
+        "attachments",
+        "start_skill",
+        "confirm_skill_offer",
+        "request_convergence",
+        "generate_report",
+        "stop_consultation",
+        "force_report",
+    }
+)
 
 
-def _parse_bool_flag(body: dict, key: str) -> tuple[bool, str | None]:
+def _parse_json_object(request: HttpRequest) -> tuple[dict[str, Any] | None, JsonResponse | None]:
+    if not request.body:
+        return {}, None
+    try:
+        parsed = json.loads(request.body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, JsonResponse({"error": "Invalid JSON body"}, status=400)
+    if not isinstance(parsed, dict):
+        return None, JsonResponse({"error": "JSON payload must be an object"}, status=400)
+    return parsed, None
+
+
+def _parse_bool_flag(body: dict[str, Any], key: str) -> tuple[bool, str | None]:
     raw = body.get(key, False)
     if isinstance(raw, bool):
         return raw, None
     return False, f"{key} must be a JSON boolean"
 
 
-async def resolve_request_owner_key(request: HttpRequest, *, create_anon: bool) -> str | None:
-    """Bind consultation ownership to authenticated Django user or browser Django session."""
+async def resolve_authenticated_account(request: HttpRequest) -> Account | None:
+    """Resolve authenticated, active `accounts.Account` for Formal Mode endpoints."""
     if hasattr(request, "auser"):
         user = await request.auser()
     else:
         user = await sync_to_async(lambda: getattr(request, "user", None), thread_sensitive=True)()
 
-    if user is not None and getattr(user, "is_authenticated", False):
-        return f"user:{user.pk}"
-
-    session_obj = getattr(request, "session", None)
-    if session_obj is None:
+    if user is None or not getattr(user, "is_authenticated", False):
         return None
-
-    session_key = session_obj.session_key
-    if not session_key:
-        if not create_anon:
-            return None
-        await session_obj.acreate()
-        session_key = session_obj.session_key
-
-    return f"anon:{session_key}" if session_key else None
+    if not isinstance(user, Account):
+        return None
+    if not user.is_active or user.status != Account.Status.ACTIVE:
+        return None
+    return user
 
 
 @csrf_exempt
-async def create_session_view(request: HttpRequest) -> JsonResponse:
-    """Issue a new server-generated consultation session bound to the caller's identity."""
+async def sessions_collection_view(request: HttpRequest) -> JsonResponse:
+    """`GET / POST /api/sessions/` — Account-authenticated session listing and creation."""
+    account = await resolve_authenticated_account(request)
+    if account is None:
+        return JsonResponse(
+            {"code": "authentication_required", "error": "Formal session APIs require an authenticated Account."},
+            status=401,
+        )
+
+    if request.method == "GET":
+        rows = await list_account_sessions(account=account)
+        return JsonResponse(
+            {"sessions": rows},
+            json_dumps_params={"ensure_ascii": False},
+        )
+
     if request.method != "POST":
-        return JsonResponse({"error": "POST required"}, status=405)
+        return JsonResponse({"error": "GET or POST required"}, status=405)
 
-    body: dict = {}
-    if request.body:
+    body, err_resp = _parse_json_object(request)
+    if err_resp is not None or body is None:
+        return err_resp  # type: ignore[return-value]
+
+    raw_title = body.get("title", "")
+    if not isinstance(raw_title, str):
+        return JsonResponse({"error": "title must be a string"}, status=400)
+
+    # Default is ordinary chat (`active_skill=""`). Optional explicit Skill entry is validated.
+    raw_skill = body.get("active_skill", "")
+    if raw_skill is None:
+        raw_skill = ""
+    if not isinstance(raw_skill, str):
+        return JsonResponse({"error": "active_skill must be a string"}, status=400)
+    active_skill = raw_skill.strip()
+    if active_skill:
+        if not _SKILL_NAME_RE.match(active_skill):
+            return JsonResponse({"error": "invalid active_skill"}, status=400)
         try:
-            parsed = json.loads(request.body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return JsonResponse({"error": "Invalid JSON body"}, status=400)
-        if not isinstance(parsed, dict):
-            return JsonResponse({"error": "JSON payload must be an object"}, status=400)
-        body = parsed
+            await sync_to_async(load_skill, thread_sensitive=True)(active_skill)
+        except (ValueError, FileNotFoundError):
+            return JsonResponse({"error": f"unknown skill: {active_skill}"}, status=400)
 
-    raw_skill_name = body.get("skill_name", "inquire-tree")
-    if not isinstance(raw_skill_name, str) or not _SKILL_NAME_RE.match(raw_skill_name.strip()):
-        return JsonResponse({"error": "invalid skill_name"}, status=400)
-    skill_name = raw_skill_name.strip()
-
-    try:
-        await sync_to_async(load_skill, thread_sensitive=True)(skill_name)
-    except (ValueError, FileNotFoundError):
-        return JsonResponse({"error": f"unknown skill: {skill_name}"}, status=400)
-
-    owner_key = await resolve_request_owner_key(request, create_anon=True)
-    if not owner_key:
-        return JsonResponse({"error": "unable to establish session identity"}, status=500)
-
-    session = await create_owned_session(owner_key=owner_key, skill_name=skill_name)
+    session = await create_account_session(
+        account=account,
+        title=raw_title,
+        active_skill=active_skill,
+    )
     return JsonResponse(
         {
             "session_id": session.session_id,
-            "skill_name": session.skill_name,
+            "account_id": str(account.account_id),
+            "title": session.title,
+            "active_skill": session.active_skill,
             "stage": session.stage,
+            "active_consultation_seq": session.active_consultation_seq,
         },
         status=201,
         json_dumps_params={"ensure_ascii": False},
     )
 
 
+async def session_detail_view(request: HttpRequest, session_id: str) -> JsonResponse:
+    """`GET /api/sessions/<session_id>/` — Inspect Account-owned session state & artifacts."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET required"}, status=405)
+
+    account = await resolve_authenticated_account(request)
+    if account is None:
+        return JsonResponse(
+            {"code": "authentication_required", "error": "Authentication required."},
+            status=401,
+        )
+
+    snapshot = await get_account_session_snapshot(session_id, account=account)
+    if snapshot is None:
+        return JsonResponse({"error": "session not found"}, status=404)
+    return JsonResponse(snapshot, json_dumps_params={"ensure_ascii": False})
+
+
+async def session_context_view(request: HttpRequest, session_id: str) -> JsonResponse:
+    """`GET /api/sessions/<session_id>/context/` — Inspect atomic ChatContextItems & source links."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET required"}, status=405)
+
+    account = await resolve_authenticated_account(request)
+    if account is None:
+        return JsonResponse(
+            {"code": "authentication_required", "error": "Authentication required."},
+            status=401,
+        )
+
+    ctx_snapshot = await get_account_session_context(session_id, account=account)
+    if ctx_snapshot is None:
+        return JsonResponse({"error": "session not found"}, status=404)
+    return JsonResponse(ctx_snapshot, json_dumps_params={"ensure_ascii": False})
+
+
+@csrf_exempt
+async def account_preferences_view(request: HttpRequest) -> JsonResponse:
+    """`GET / PATCH / PUT /api/preferences/` — Manage Account L2 `user_instructions`."""
+    account = await resolve_authenticated_account(request)
+    if account is None:
+        return JsonResponse(
+            {"code": "authentication_required", "error": "Authentication required."},
+            status=401,
+        )
+
+    if request.method == "GET":
+        prefs = await get_or_update_account_preferences(account=account)
+        return JsonResponse(prefs, json_dumps_params={"ensure_ascii": False})
+
+    if request.method not in {"PATCH", "PUT"}:
+        return JsonResponse({"error": "GET, PATCH, or PUT required"}, status=405)
+
+    body, err_resp = _parse_json_object(request)
+    if err_resp is not None or body is None:
+        return err_resp  # type: ignore[return-value]
+
+    unknown_keys = sorted(set(body.keys()) - {"user_instructions"})
+    if unknown_keys:
+        return JsonResponse(
+            {"error": f"Unsupported preference fields in PR #4A: {', '.join(unknown_keys)}"},
+            status=400,
+        )
+
+    raw_instructions = body.get("user_instructions")
+    if not isinstance(raw_instructions, str):
+        return JsonResponse({"error": "user_instructions must be a string"}, status=400)
+    if len(raw_instructions) > MAX_USER_INSTRUCTIONS_CHARS:
+        return JsonResponse(
+            {"error": f"user_instructions exceeds {MAX_USER_INSTRUCTIONS_CHARS} characters"},
+            status=400,
+        )
+
+    prefs = await get_or_update_account_preferences(
+        account=account,
+        user_instructions=raw_instructions,
+    )
+    return JsonResponse(prefs, json_dumps_params={"ensure_ascii": False})
+
+
 @csrf_exempt
 async def chat_stream_view(request: HttpRequest) -> StreamingHttpResponse | JsonResponse:
-    """Async Django SSE endpoint for owner-scoped HerbLens multi-turn TCM consultations."""
+    """`POST /api/chat/stream/` — Account-authenticated persistent Main Graph SSE endpoint."""
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
 
-    try:
-        body = json.loads(request.body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return JsonResponse({"error": "Invalid JSON body"}, status=400)
+    account = await resolve_authenticated_account(request)
+    if account is None:
+        return JsonResponse(
+            {"code": "authentication_required", "error": "Formal chat requires an authenticated Account."},
+            status=401,
+        )
 
-    if not isinstance(body, dict):
-        return JsonResponse({"error": "JSON payload must be an object"}, status=400)
+    if not request.body:
+        return JsonResponse({"error": "JSON body required"}, status=400)
+    body, err_resp = _parse_json_object(request)
+    if err_resp is not None or body is None:
+        return err_resp  # type: ignore[return-value]
+
+    unexpected = sorted(set(body.keys()) - _ALLOWED_FORMAL_CHAT_KEYS)
+    if unexpected:
+        return JsonResponse(
+            {"error": f"Unsupported or untrusted request fields: {', '.join(unexpected)}"},
+            status=400,
+        )
 
     raw_session_id = body.get("session_id")
-    raw_message = body.get("message")
-    raw_skill_name = body.get("skill_name", "inquire-tree")
-
     session_id: str | None = None
     if raw_session_id is not None:
         if not isinstance(raw_session_id, str):
@@ -125,18 +266,43 @@ async def chat_stream_view(request: HttpRequest) -> StreamingHttpResponse | Json
         if stripped_sid:
             if not _SESSION_ID_RE.match(stripped_sid):
                 return JsonResponse(
-                    {"error": "session_id must be 1-100 URL-safe characters (letters, digits, '_', '-')"},
+                    {"error": "session_id must be 1-100 URL-safe characters"},
                     status=400,
                 )
             session_id = stripped_sid
 
+    raw_message = body.get("message")
     if not isinstance(raw_message, str) or not raw_message.strip():
         return JsonResponse({"error": "message must be a non-empty string"}, status=400)
-    if not isinstance(raw_skill_name, str) or not _SKILL_NAME_RE.match(raw_skill_name.strip()):
-        return JsonResponse({"error": "invalid skill_name"}, status=400)
-
     user_message = raw_message.strip()
-    skill_name = raw_skill_name.strip()
+    if len(user_message) > MAX_USER_MESSAGE_CHARS:
+        return JsonResponse(
+            {"error": f"message exceeds maximum length of {MAX_USER_MESSAGE_CHARS} characters"},
+            status=400,
+        )
+
+    try:
+        attachments = validate_attachments_payload(body.get("attachments"))
+    except (ValueError, ValidationError) as exc:
+        return JsonResponse({"error": f"invalid attachments: {exc}"}, status=400)
+
+    raw_start_skill = body.get("start_skill", "")
+    if raw_start_skill is None:
+        raw_start_skill = ""
+    if not isinstance(raw_start_skill, str):
+        return JsonResponse({"error": "start_skill must be a string"}, status=400)
+    start_skill = raw_start_skill.strip()
+    if start_skill:
+        if not _SKILL_NAME_RE.match(start_skill):
+            return JsonResponse({"error": "invalid start_skill"}, status=400)
+        try:
+            await sync_to_async(load_skill, thread_sensitive=True)(start_skill)
+        except (ValueError, FileNotFoundError):
+            return JsonResponse({"error": f"unknown skill: {start_skill}"}, status=400)
+
+    raw_confirm = body.get("confirm_skill_offer")
+    if raw_confirm is not None and not isinstance(raw_confirm, bool):
+        return JsonResponse({"error": "confirm_skill_offer must be a boolean"}, status=400)
 
     flags: dict[str, bool] = {}
     for flag_name in ("request_convergence", "generate_report", "stop_consultation", "force_report"):
@@ -145,21 +311,11 @@ async def chat_stream_view(request: HttpRequest) -> StreamingHttpResponse | Json
             return JsonResponse({"error": err}, status=400)
         flags[flag_name] = parsed
 
+    service = ChatRuntimeService()
     try:
-        await sync_to_async(load_skill, thread_sensitive=True)(skill_name)
-    except (ValueError, FileNotFoundError):
-        return JsonResponse({"error": f"unknown skill: {skill_name}"}, status=400)
-
-    owner_key = await resolve_request_owner_key(request, create_anon=(session_id is None))
-    if not owner_key:
-        return JsonResponse({"error": "session not found"}, status=404)
-
-    service = ConsultationService()
-    try:
-        session, lock_token = await service.acquire_turn_session(
-            owner_key=owner_key,
+        session, lock_token, user_instructions, active_items = await service.acquire_turn_session(
+            account=account,
             session_id=session_id,
-            skill_name=skill_name,
         )
     except SessionNotFoundError:
         return JsonResponse({"error": "session not found"}, status=404)
@@ -169,9 +325,15 @@ async def chat_stream_view(request: HttpRequest) -> StreamingHttpResponse | Json
         return JsonResponse(sanitize_error_for_client(exc), status=500)
 
     stream = service.stream_turn(
+        account=account,
         session=session,
         lock_token=lock_token,
         user_message=user_message,
+        user_instructions=user_instructions,
+        active_context_items=active_items,
+        attachments_meta=attachments,
+        start_skill=start_skill,
+        confirm_skill_offer=raw_confirm,
         request_convergence=flags["request_convergence"],
         generate_report=flags["generate_report"],
         stop_consultation=flags["stop_consultation"],
@@ -184,16 +346,31 @@ async def chat_stream_view(request: HttpRequest) -> StreamingHttpResponse | Json
     return response
 
 
-async def session_detail_view(request: HttpRequest, session_id: str) -> JsonResponse:
-    """Inspect persisted multi-turn session state ONLY for the owning user/browser session."""
-    if request.method != "GET":
-        return JsonResponse({"error": "GET required"}, status=405)
+@csrf_exempt
+async def temporary_chat_stream_view(request: HttpRequest) -> StreamingHttpResponse | JsonResponse:
+    """`POST /api/chat/temporary/stream/` — Stateless, zero-persistence SSE chat endpoint."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=405)
 
-    owner_key = await resolve_request_owner_key(request, create_anon=False)
-    if not owner_key:
-        return JsonResponse({"error": "session not found"}, status=404)
+    if not request.body:
+        return JsonResponse({"error": "JSON body required"}, status=400)
+    body, err_resp = _parse_json_object(request)
+    if err_resp is not None or body is None:
+        return err_resp  # type: ignore[return-value]
 
-    snapshot = await get_session_snapshot(session_id, owner_key=owner_key)
-    if snapshot is None:
-        return JsonResponse({"error": "session not found"}, status=404)
-    return JsonResponse(snapshot, json_dumps_params={"ensure_ascii": False})
+    try:
+        validated = validate_temporary_request_body(body)
+    except TemporaryInputValidationError as exc:
+        return JsonResponse(
+            {"code": exc.code, "error": str(exc)},
+            status=400,
+            json_dumps_params={"ensure_ascii": False},
+        )
+
+    service = TemporaryChatService()
+    stream = service.stream_temporary_turn(validated_request=validated)
+    response = StreamingHttpResponse(stream, content_type="text/event-stream; charset=utf-8")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"
+    response["X-HerbLens-Temporary"] = "1"
+    return response
