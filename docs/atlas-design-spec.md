@@ -17,16 +17,16 @@ HerbLens Atlas 是本科毕业设计《基于 LLM 的中医智能问诊系统的
 
 | 视角 | 构图方式 | 主画布图形形态与详情机制 |
 |---|---|---|
-| **全景** (`#blueprint`) | 居中 70:30 双栏（主图 + 内嵌 Context Panel） | 无点阵清爽四列双轮架构图（任务 → Agent → 内置方法论 / 受控 Tool / 可信知识增强 → 产出）+ Safety 约束条 + 4 张关键构件卡；右侧默认展示系统总览，点击原位切换 |
-| **概念** (`#concepts`) | 居中 70:30 双栏（图鉴 + 内嵌 Context Panel） | 四条语义坐标区（4 列齐排）+ 底部 Safety 约束 + 带几何避让与动态流向的 SVG 语义曲线 + 3 组易混辨析；右侧默认展示概念导览，点击原位切换 |
-| **架构** (`#architecture`) | 居中大画布单栏（优先保障图纸与推演空间） | 3 张带菱形判断、回环与红线出口的矢量控制流机制图 + 手工步进推演（执行 / 原因 / 产出）；点击节点仅在图下方展示聚焦条，不挤占画布 |
+| **全景** (`#blueprint`) | 居中 70:30 双栏（主图 + 内嵌 Context Panel） | 无点阵清爽四列双轮架构图（任务 → 双模式入口与 Agent → 内置方法论 / 受控 Tool / 可信知识增强 → 产出）+ Safety 约束条 + 4 张关键构件卡；右侧默认展示系统总览，点击原位切换 |
+| **概念** (`#concepts`) | 居中 70:30 双栏（图鉴 + 内嵌 Context Panel） | 四条语义坐标区（4 列齐排）+ 底部 Safety 约束 + 带几何避让与动态流向的 SVG 语义曲线 + 4 组易混辨析（含信息资产边界）；右侧默认展示概念导览，点击原位切换 |
+| **架构** (`#architecture`) | 居中大画布单栏（低密度拆分 5 页签，严控单图复杂度） | 01 在线主链路（Main Graph）· 02 上下文与异步观察（L1–L7 与双模式拆为两张 6 节点小图）· 03 Skill 运行逻辑（Inquire Tree 双图）· 04 知识与取证（含 `authorized_local` 防外发门禁）· 05 产物与复用边界；点击节点仅在图下方展示聚焦条，不挤占画布 |
 | **决策** (`#decisions`) | 居中 70:30 双栏（主干/QOC + 内嵌 MADR Panel） | Git 抽象收敛主干 + 聚焦 QOC 四态设计空间（支持点击标准 C 反查）+ `D01–D20` 全量索引；右侧原位呈现 MADR 收益、代价与验证方式 |
-| **研究** (`#research`) | 居中自然高度学术排版（无常驻详情栏） | RQ1/RQ2 紧凑双栏总览（内容决定高度，无点阵外框）→ 单主线四承重块证据链 |
+| **研究** (`#research`) | 居中自然高度学术排版（无常驻详情栏） | RQ1/RQ2 紧凑双栏总览（区分已就绪工程原型与待开展实证槽位）→ 单主线四承重块证据链 |
 
 ### 实体深链接约定（URL Hash）
 - `#blueprint` / `#blueprint/<task|concept|Dxx>`
 - `#concepts` / `#concepts/<concept-id>` / `#concepts/contrast/<contrast-id>`
-- `#architecture/<routing|evidence|outputs>` / `#architecture/<mech>/<case>`
+- `#architecture/<routing|context|skills|evidence|outputs>` / `#architecture/<mech>/<case>`
 - `#decisions/<D01..D20>` / `#decisions/<cluster-id>`
 - `#research` / `#research/rq1` / `#research/rq2`
 

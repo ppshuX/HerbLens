@@ -20,6 +20,8 @@
     archStep: 0,
     itTab: "all",
     itFocus: null,
+    ctxTab: "all",
+    ctxFocus: null,
     decCluster: "skill-form",
     decCode: "D05",
     decOption: "opt_builtin",
@@ -153,6 +155,7 @@
     state.inspectorOpen = false;
     state.focusEntity = null;
     state.itFocus = null;
+    state.ctxFocus = null;
     if (!DATA.views.some((x) => x.id === v)) {
       state.view = "blueprint";
       state.bpScenario = "all";
@@ -237,6 +240,7 @@
     state.inspectorOpen = Boolean(openInsp);
     state.focusEntity = null;
     state.itFocus = null;
+    state.ctxFocus = null;
     if (viewId === "blueprint") {
       state.bpScenario = (sub && DATA.tasks[sub]) ? sub : "all";
       state.focusEntity = state.bpScenario !== "all" ? `task:${state.bpScenario}` : null;
@@ -657,15 +661,15 @@
       return `
         <aside class="context-panel" aria-label="全景上下文解读">
           <div class="ctx-head">
-            <span class="layer-badge auth">全景导览 · 基线 v0.2</span>
+            <span class="layer-badge auth">全景导览 · 基线 v0.3</span>
           </div>
           <div class="ctx-body">
             <div>
               <h3 style="margin:0;font-size:20px;font-weight:650;letter-spacing:-0.02em;">HerbLens 系统总览</h3>
-              <p style="margin:8px 0 0;font-size:13px;color:var(--ink-secondary);line-height:1.65;">以统一对话 <strong>Agent</strong> 为协调核心，协同「内置专业方法论（RQ1）」「受控 Tool 取证」与「可信知识增强（RQ2）」，在全链路医疗安全红线内完成四项课题任务。</p>
+              <p style="margin:8px 0 0;font-size:13px;color:var(--ink-secondary);line-height:1.65;">已基于 <strong>Django 6 + Pydantic AI + Vue 3</strong> 落地工程原型：由统一双模式入口与 <strong>Agent</strong> 协同「内置专业方法论（Inquire Tree）」「受控 Tool」与「共享知识库试点」，在全链路医疗安全与防外发门禁内服务四项课题任务。</p>
             </div>
             <div class="pro-box" style="font-size:12.5px;">
-              点击左侧任务、系统构件或下方关联块，可在此原位切换解读，页面布局始终保持稳定。
+              点击左侧任务、系统构件或下方关联块，可在此原位切换解读；完整机制已按低密度拆分在「架构」5 个页签中。
             </div>
             <div class="rel-group">
               <div class="rel-group-label">核心构件</div>
@@ -788,10 +792,10 @@
     const pRagOut    = "M 666 217 L 688 217 L 688 153 L 710 153";
 
     const keyCards = [
-      { id: "concept:agent", name: "Agent", role: "系统核心", desc: "统一理解用户意图，按需协同方法、工具与知识完成任务。", icon: "M12 4v3m-6 5a6 6 0 0 1 12 0v3a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-3Zm3.5 1h.01M14.5 13h.01" },
-      { id: "concept:skill", name: "Skill", role: "方法载体", desc: "封装中医专业方法与多轮追问规范，按需加载、可复用。", icon: "M12 3 3 8l9 5 9-5-9-5ZM3 13l9 5 9-5M3 17l9 5 9-5" },
-      { id: "concept:rag", name: "RAG", role: "知识增强", desc: "基于本地可控混合知识库与充分性补证，提升回答可核查性。", icon: "M4 7c0-1.66 3.58-3 8-3s8 1.34 8 3-3.58 3-8 3-8-1.34-8-3Zm0 5c0 1.66 3.58 3 8 3s8-1.34 8-3M4 7v10c0 1.66 3.58 3 8 3s8-1.34 8-3V7" },
-      { id: "concept:safety", name: "Safety", role: "安全边界", desc: "贯穿输入、外查与交付的医疗安全与隐私约束，底线优先。", safety: true, icon: "M12 3 5 6v5c0 4.8 3 8.8 7 10 4-1.2 7-5.2 7-10V6l-7-3Zm-2.5 9.2 1.8 1.8 3.6-3.8" }
+      { id: "concept:agent", name: "Agent", role: "Pydantic AI 核心", desc: "统一双模式入口、Main Graph 编排与后台异步 Observer 维护。", icon: "M12 4v3m-6 5a6 6 0 0 1 12 0v3a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-3Zm3.5 1h.01M14.5 13h.01" },
+      { id: "concept:skill", name: "Skill", role: "Inquire Tree", desc: "已落地 8 文件四阶段中医问诊规范，渐进式加载、可追问可收束。", icon: "M12 3 3 8l9 5 9-5-9-5ZM3 13l9 5 9-5M3 17l9 5 9-5" },
+      { id: "concept:rag", name: "RAG", role: "共享知识试点", desc: "4 表元数据 + 痞满 4 篇试点 + 受限全文防外发门禁，支撑可核查溯源。", icon: "M4 7c0-1.66 3.58-3 8-3s8 1.34 8 3-3.58 3-8 3-8-1.34-8-3Zm0 5c0 1.66 3.58 3 8 3s8-1.34 8-3M4 7v10c0 1.66 3.58 3 8 3s8-1.34 8-3V7" },
+      { id: "concept:safety", name: "Safety", role: "安全与隐私门禁", desc: "单次问诊急症隔离、受限文献防外发、无痕 0 落库与日志脱敏。", safety: true, icon: "M12 3 5 6v5c0 4.8 3 8.8 7 10 4-1.2 7-5.2 7-10V6l-7-3Zm-2.5 9.2 1.8 1.8 3.6-3.8" }
     ];
 
     return `
@@ -802,7 +806,7 @@
           <div class="bp-header">
             <div class="eyebrow">
               <span>PROJECT BLUEPRINT / 项目全景</span>
-              <span class="status-chip">概念设计 · 基线 v0.2</span>
+              <span class="status-chip live">基线 v0.3 · 原型已合入 master</span>
             </div>
             <h1 class="bp-title">HerbLens 本草之镜 · 项目全景</h1>
             <p class="bp-sub">面向普通用户的可信中医智能问诊与知识服务系统，围绕“做得专业”与“说得有据”两条研究主线展开。</p>
@@ -826,7 +830,7 @@
               <text x="92" y="34" text-anchor="middle" font-size="11" fill="#718078">（用户需求）</text>
 
               <text x="306" y="18" text-anchor="middle" font-size="12.5" font-weight="650" fill="#1E2B24">02 统一对话入口</text>
-              <text x="306" y="34" text-anchor="middle" font-size="11" fill="#718078">（Conversation · Agent）</text>
+              <text x="306" y="34" text-anchor="middle" font-size="11" fill="#718078">（正式账户 / 无痕临时）</text>
 
               <text x="549" y="18" text-anchor="middle" font-size="12.5" font-weight="650" fill="#1E2B24">03 研究双轮与受控工具</text>
               <text x="549" y="34" text-anchor="middle" font-size="11" fill="#718078">（按需调度，非必经全部）</text>
@@ -887,7 +891,7 @@
                   <path d="M12 2v3m-6 5a6 6 0 0 1 12 0v3a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-3Zm3.5 1h.01M14.5 11h.01"/>
                 </g>
                 <text x="306" y="160" text-anchor="middle" font-size="16" font-weight="700" fill="${nAgent.text}">Agent 核心</text>
-                <text x="306" y="182" text-anchor="middle" font-size="11" fill="${nAgent.sub}">统一对话 · 意图 · 风险 · 编排</text>
+                <text x="306" y="182" text-anchor="middle" font-size="11" fill="${nAgent.sub}">Main Graph · L1–L7 · 异步观察</text>
               </g>
 
               <!-- Column 3 Upper: RQ1 Built-in Methodology Engine (Skill · Capability) -->
@@ -922,8 +926,8 @@
                 <rect class="box" x="712" y="99" width="163" height="108" rx="11" fill="${nOut.fill}" stroke="${nOut.stroke}" stroke-width="${nOut.sw}"/>
                 <g transform="translate(782, 111)" fill="none" stroke="#1C4B39" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v13H6V3Zm8 0v4h4M9 11h7M9 15h5"/></g>
                 <text x="793" y="156" text-anchor="middle" font-size="14.5" font-weight="700" fill="${nOut.text}">可信回答 / 专业产物</text>
-                <text x="793" y="177" text-anchor="middle" font-size="11.5" fill="${nOut.sub}">消息回复 · 文献依据</text>
-                <text x="793" y="194" text-anchor="middle" font-size="11.5" fill="${nOut.sub}">问诊记录 · 处方解读</text>
+                <text x="793" y="177" text-anchor="middle" font-size="11.5" fill="${nOut.sub}">SSE 回复 · 文献溯源</text>
+                <text x="793" y="194" text-anchor="middle" font-size="11.5" fill="${nOut.sub}">7 模块报告 · .md / .json</text>
               </g>
 
               <!-- Bottom Safety Datum Strip -->
@@ -932,7 +936,7 @@
                 <g transform="translate(18, 289) scale(0.92)" fill="none" stroke="#9F2D20" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.8 3 8.8 7 10 4-1.2 7-5.2 7-10V6l-7-3Zm-2.5 9.2 1.8 1.8 3.6-3.8"/></g>
                 <text x="46" y="305" font-size="13" font-weight="650" fill="#9F2D20">Safety · 全链路医疗安全与隐私约束</text>
                 <line x1="286" y1="290" x2="286" y2="310" stroke="#E5BCB4" stroke-width="1"/>
-                <text x="302" y="305" font-size="12" fill="#8C3025">输入风控 · 输出约束 · 外查脱敏控制 · 不确诊 · 不自动开方 · 证据不足明示局限</text>
+                <text x="302" y="305" font-size="12" fill="#8C3025">单次问诊急症隔离 · 本地受限文献防外发 · 日志脱敏 · 不确诊不开方 · 不足明示局限</text>
               </g>
             </svg>
           </div>
@@ -1282,38 +1286,38 @@
   function renderMobileStaticMechanism(mechId) {
     if (mechId === "routing") {
       return `
-        <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:conversation"><strong>01 · 统一对话入口</strong><div style="font-size:12px;color:var(--ink-secondary);">文字 / 图片 / 外部材料</div></button>
+        <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:conversation"><strong>01 · 统一对话入口</strong><div style="font-size:12px;color:var(--ink-secondary);">正式账户（持久化）/ 无痕临时（0 落库）</div></button>
         <div class="m-arrow">↓</div>
-        <button type="button" class="m-flow-card gate" data-action="inspect-root" data-entity="concept:safety"><strong>◆ 紧急医疗风险？</strong><div style="font-size:12px;color:var(--semantic-safety);margin-top:2px;">高风险 → 立即中断并分流线下 / 急诊就医</div></button>
+        <button type="button" class="m-flow-card gate" data-action="inspect-root" data-entity="concept:safety"><strong>◆ 前置急症红线筛查？</strong><div style="font-size:12px;color:var(--semantic-safety);margin-top:2px;">命中 → 仅终止当次问诊并引导急诊，不锁死会话</div></button>
         <div class="m-arrow">↓ 安全继续</div>
-        <button type="button" class="m-flow-card gate" data-action="inspect-root" data-entity="concept:agent"><strong>◆ 需完整专业方法论？</strong></button>
+        <button type="button" class="m-flow-card gate" data-action="inspect-root" data-entity="concept:agent"><strong>◆ 进入专业问诊？</strong></button>
         <div class="m-branch-pair">
-          <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:message"><strong>否 · 普通对话</strong><div style="font-size:11.5px;color:var(--ink-secondary);">闲聊不伪造引用；简答可按需直调 RAG/Tool</div></button>
-          <button type="button" class="m-flow-card lit" data-action="inspect-root" data-entity="concept:skill"><strong>是 · 加载内置 Skill</strong><div style="font-size:11.5px;color:var(--accent-pine);">问诊进入多轮任务语义</div></button>
+          <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:message"><strong>否 · GeneralAgent</strong><div style="font-size:11.5px;color:var(--ink-secondary);">普通对话 · 按需直查共享知识或发问诊提议</div></button>
+          <button type="button" class="m-flow-card lit" data-action="inspect-root" data-entity="concept:skill"><strong>是 · Inquire Tree</strong><div style="font-size:11.5px;color:var(--accent-pine);">阶段 1–2 动态采症（同会话可多次独立问诊）</div></button>
         </div>
         <button type="button" class="m-flow-card warn" data-action="inspect-root" data-entity="concept:task"><strong>◆ 关键信息充分？</strong><div style="font-size:12px;margin-top:2px;">↺ 否：识别信息缺口，发起下一轮定向追问</div></button>
-        <div class="m-arrow">↓ 信息充分 / 工具取证</div>
-        <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:artifact"><strong>共享 RAG / 视觉 Tool → 回复与预定义产物</strong></button>
+        <div class="m-arrow">↓ 充分 / 停问</div>
+        <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:artifact"><strong>阶段 3 收束核对 + 阶段 4 报告 → SSE 交付并回归普通对话</strong></button>
       `;
     }
     if (mechId === "evidence") {
       return `
-        <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:kb"><strong>01 · 专业医学提问 → 本地可控混合库检索</strong><div style="font-size:12px;color:var(--ink-secondary);">结构化条目 + 可定位原文切片</div></button>
+        <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:kb"><strong>01 · 专业提问 / 阶段 3 收束 → 本地共享知识库检索</strong><div style="font-size:12px;color:var(--ink-secondary);">4 表元数据 · 痞满 4 篇试点 · authorized_local 防外发</div></button>
         <div class="m-arrow">↓</div>
-        <button type="button" class="m-flow-card gate" data-action="inspect-root" data-entity="concept:rag"><strong>◆ 证据是否充分？</strong><div style="font-size:12px;color:var(--ink-secondary);">相关性 · 来源质量 · LLM 原文支持度</div></button>
+        <button type="button" class="m-flow-card gate" data-action="inspect-root" data-entity="concept:rag"><strong>◆ 证据是否充分且合规可见？</strong><div style="font-size:12px;color:var(--ink-secondary);">相关性 · 来源授权 · 防虚构原文支持度</div></button>
         <div class="m-branch-pair">
-          <button type="button" class="m-flow-card lit" data-action="inspect-root" data-entity="concept:citation"><strong>是 · 充分</strong><div style="font-size:11.5px;color:var(--accent-pine);">观点级引用回答（绑定原文位置）</div></button>
-          <button type="button" class="m-flow-card warn" data-action="inspect-root" data-entity="concept:evidence"><strong>否 · 限定外查</strong><div style="font-size:11.5px;color:var(--semantic-amber);">脱敏查白名单 → 整合二次核验 ↺</div></button>
+          <button type="button" class="m-flow-card lit" data-action="inspect-root" data-entity="concept:citation"><strong>是 · 充分</strong><div style="font-size:11.5px;color:var(--accent-pine);">观点级引用回答（绑定来源与原文定位）</div></button>
+          <button type="button" class="m-flow-card warn" data-action="inspect-root" data-entity="concept:evidence"><strong>否 · 限定外查（RQ2 规划）</strong><div style="font-size:11.5px;color:var(--semantic-amber);">未来按白名单脱敏补证并二次核验 ↺</div></button>
         </div>
-        <button type="button" class="m-flow-card exit" data-action="inspect-root" data-entity="concept:safety"><strong>不可/不允许外查 · 外查失败超时 · 或复核仍不足</strong><div style="font-size:12px;margin-top:2px;">可在已有证据范围内部分回答并诚实说明局限或追问，绝不编造结论</div></button>
+        <button type="button" class="m-flow-card exit" data-action="inspect-root" data-entity="concept:safety"><strong>超出试点覆盖 · 受限全文不可外发 · 或复核仍不足</strong><div style="font-size:12px;margin-top:2px;">在已有合规证据范围内部分说明并诚实声明缺口，绝不编造结论</div></button>
       `;
     }
     return `
       <div class="m-branch-pair">
-        <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:artifact"><strong>自有问诊记录</strong><div style="font-size:11.5px;color:var(--ink-secondary);">默认私有 · 主动授权</div></button>
-        <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:artifact"><strong>外部问诊单 / 处方</strong><div style="font-size:11.5px;color:var(--ink-secondary);">真实性不可默认</div></button>
+        <button type="button" class="m-flow-card lit" data-action="inspect-root" data-entity="concept:artifact"><strong>自有 7 模块报告</strong><div style="font-size:11.5px;color:var(--accent-pine);">已落地 · 默认私有</div></button>
+        <button type="button" class="m-flow-card" data-action="inspect-root" data-entity="concept:artifact"><strong>外部问诊单 / 处方</strong><div style="font-size:11.5px;color:var(--ink-secondary);">规划边界 · 真实性不可默认</div></button>
       </div>
-      <div class="m-arrow">↓ 授权与来源区分</div>
+      <div class="m-arrow">↓ 显式授权与来源区分</div>
       <button type="button" class="m-flow-card gate" data-action="inspect-root" data-entity="concept:capability"><strong>◆ 字段清晰且在咨询边界内？</strong></button>
       <div class="m-branch-pair">
         <button type="button" class="m-flow-card lit" data-action="inspect-root" data-entity="concept:rag"><strong>是 · 检索方剂知识</strong><div style="font-size:11.5px;color:var(--accent-pine);">输出知识参考 / 处方解读</div></button>
@@ -1325,7 +1329,8 @@
   function renderArchitecture() {
     const m = DATA.mechanisms[state.archMech] || DATA.mechanisms.routing;
     const isSkillView = m.kind === "skill-arch";
-    const activeCase = (!isSkillView && state.archCase && m.cases) ? m.cases[state.archCase] : null;
+    const isContextView = m.kind === "context-arch";
+    const activeCase = (!isSkillView && !isContextView && state.archCase && m.cases) ? m.cases[state.archCase] : null;
     const curStep = activeCase ? activeCase.steps[state.archStep] : null;
 
     const archNavHtml = `
@@ -1348,13 +1353,21 @@
         <div>
           <div class="eyebrow">
             <span>ARCHITECTURE / ${esc(m.code)} · ${esc(m.layerTag || "")}</span>
-            <span class="status-chip ${m.isLive ? "live" : ""}">${esc(m.isLive ? "源码同步 · Inquire Tree（8 文件 · 4 阶段）" : "概念蓝图 · 可步进推演")}</span>
+            <span class="status-chip ${m.isLive ? "live" : ""}">${esc(m.stageBadge || (m.isLive ? "源码同步" : "概念蓝图 · 可步进推演"))}</span>
           </div>
           <h1 class="stage-title">${esc(m.title)}</h1>
           <p class="stage-sub">${esc(m.desc)}</p>
         </div>
       </div>
     `;
+
+    if (isContextView) {
+      return `
+        ${archNavHtml}
+        ${archHeadHtml}
+        ${renderContextArchSection()}
+      `;
+    }
 
     if (isSkillView) {
       return `
@@ -1435,18 +1448,18 @@
           ${aFlow("M 320 168 L 386 168", "e_risk_need", "#1C4B39", true)}
           <text x="353" y="159" text-anchor="middle" font-size="10.5" fill="#4A5951">安全</text>
 
-          <path class="svg-edge" d="M 462 122 L 462 66 L 566 66" fill="none" ${eAttr("e_need_plain")} marker-end="url(#a-pine)"/>
-          ${aFlow("M 462 122 L 462 66 L 566 66", "e_need_plain", "#1C4B39", false)}
-          <text x="472" y="88" font-size="11" fill="#4A5951">否 · 闲聊 / 简答</text>
-          <path class="svg-edge" d="M 538 168 L 728 168" fill="none" ${eAttr("e_need_cap", "#5B6A62", "4 3.5")} marker-end="url(#a-pine)"/>
-          ${aFlow("M 538 168 L 728 168", "e_need_cap", "#1C4B39", false)}
-          <text x="632" y="159" text-anchor="middle" font-size="10.5" fill="#4A5951">按需直调 RAG / 视觉工具</text>
+          <path class="svg-edge" d="M 462 122 L 462 66 L 562 66" fill="none" ${eAttr("e_need_plain")} marker-end="url(#a-pine)"/>
+          ${aFlow("M 462 122 L 462 66 L 562 66", "e_need_plain", "#1C4B39", false)}
+          <text x="472" y="88" font-size="11" fill="#4A5951">否 · 默认普通对话</text>
+          <path class="svg-edge" d="M 538 168 L 724 168" fill="none" ${eAttr("e_need_cap", "#5B6A62", "4 3.5")} marker-end="url(#a-pine)"/>
+          ${aFlow("M 538 168 L 724 168", "e_need_cap", "#1C4B39", false)}
+          <text x="631" y="159" text-anchor="middle" font-size="10.5" fill="#4A5951">按需直查共享知识 / 工具</text>
 
-          <path class="svg-edge" d="M 462 214 L 462 282 L 510 282" fill="none" ${eAttr("e_need_skill")} marker-end="url(#a-pine)"/>
-          ${aFlow("M 462 214 L 462 282 L 510 282", "e_need_skill", "#1C4B39", true)}
-          <text x="452" y="256" text-anchor="end" font-size="11" font-weight="600" fill="#1C4B39">是 · 专业任务</text>
-          <line class="svg-edge" x1="654" y1="282" x2="684" y2="282" ${eAttr("e_skill_enough")} marker-end="url(#a-pine)"/>
-          ${aFlow("M 654 282 L 684 282", "e_skill_enough", "#1C4B39", true)}
+          <path class="svg-edge" d="M 462 214 L 462 282 L 504 282" fill="none" ${eAttr("e_need_skill")} marker-end="url(#a-pine)"/>
+          ${aFlow("M 462 214 L 462 282 L 504 282", "e_need_skill", "#1C4B39", true)}
+          <text x="452" y="256" text-anchor="end" font-size="11" font-weight="600" fill="#1C4B39">是 · 触发 / 确认</text>
+          <line class="svg-edge" x1="656" y1="282" x2="684" y2="282" ${eAttr("e_skill_enough")} marker-end="url(#a-pine)"/>
+          ${aFlow("M 656 282 L 684 282", "e_skill_enough", "#1C4B39", true)}
 
           <path class="svg-edge" d="M 754 328 L 754 402 L 82 402 L 82 204" fill="none" ${eAttr("e_loop_ask", "#B45309", "5 3.5")} marker-end="url(#a-warn)"/>
           ${aFlow("M 754 328 L 754 402 L 82 402 L 82 204", "e_loop_ask", "#B45309", true)}
@@ -1456,54 +1469,54 @@
           <path class="svg-edge" d="M 754 236 L 754 202" fill="none" ${eAttr("e_enough_cap")} marker-end="url(#a-pine)"/>
           ${aFlow("M 754 236 L 754 202", "e_enough_cap", "#1C4B39", true)}
           <text x="764" y="222" font-size="10.5" fill="#1C4B39">充分</text>
-          <line class="svg-edge" x1="862" y1="168" x2="890" y2="168" ${eAttr("e_cap_out")} marker-end="url(#a-pine)"/>
-          ${aFlow("M 862 168 L 890 168", "e_cap_out", "#1C4B39", true)}
+          <line class="svg-edge" x1="864" y1="168" x2="888" y2="168" ${eAttr("e_cap_out")} marker-end="url(#a-pine)"/>
+          ${aFlow("M 864 168 L 888 168", "e_cap_out", "#1C4B39", true)}
 
           <g class="svg-click ${sIn.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="统一对话入口" data-action="select-node" data-entity="concept:conversation" data-dbl-entity="concept:conversation">
             <rect class="box" x="18" y="136" width="128" height="64" rx="8" fill="${sIn.fill}" stroke="${sIn.stroke}" stroke-width="${sIn.sw}"/>
             <text x="82" y="164" text-anchor="middle" font-size="13.5" font-weight="650" fill="${sIn.text}">统一对话入口</text>
-            <text x="82" y="184" text-anchor="middle" font-size="11" fill="${sIn.sub}">文字 / 图片 / 材料</text>
+            <text x="82" y="184" text-anchor="middle" font-size="11" fill="${sIn.sub}">正式账户 / 无痕临时</text>
           </g>
-          <g class="svg-click ${sRisk.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="判断：紧急医疗风险？" data-action="select-node" data-entity="concept:safety" data-dbl-entity="concept:safety">
+          <g class="svg-click ${sRisk.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="判断：前置急症红线筛查？" data-action="select-node" data-entity="concept:safety" data-dbl-entity="concept:safety">
             <polygon class="box" points="254,122 320,168 254,214 188,168" fill="${sRisk.fill}" stroke="${sRisk.stroke}" stroke-width="${sRisk.sw}"/>
-            <text x="254" y="165" text-anchor="middle" font-size="12" font-weight="650" fill="${sRisk.text}">紧急医疗</text>
-            <text x="254" y="181" text-anchor="middle" font-size="12" font-weight="650" fill="${sRisk.text}">风险？</text>
+            <text x="254" y="165" text-anchor="middle" font-size="12" font-weight="650" fill="${sRisk.text}">前置急症</text>
+            <text x="254" y="181" text-anchor="middle" font-size="12" font-weight="650" fill="${sRisk.text}">红线？</text>
           </g>
-          <g class="svg-click ${sEmerg.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="出口：分流线下或急诊就医" data-action="select-node" data-entity="concept:safety" data-dbl-entity="concept:safety">
-            <rect class="box" x="172" y="336" width="164" height="50" rx="7" fill="${sEmerg.fill}" stroke="${sEmerg.stroke}" stroke-width="${sEmerg.sw}" stroke-dasharray="${sEmerg.dash}"/>
-            <text x="254" y="359" text-anchor="middle" font-size="12.5" font-weight="650" fill="${sEmerg.text}">分流线下 / 急诊就医</text>
-            <text x="254" y="376" text-anchor="middle" font-size="10.5" fill="${sEmerg.sub}">终止常规咨询流程</text>
+          <g class="svg-click ${sEmerg.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="出口：仅终止当次问诊并引导急诊" data-action="select-node" data-entity="concept:safety" data-dbl-entity="concept:safety">
+            <rect class="box" x="166" y="336" width="176" height="50" rx="7" fill="${sEmerg.fill}" stroke="${sEmerg.stroke}" stroke-width="${sEmerg.sw}" stroke-dasharray="${sEmerg.dash}"/>
+            <text x="254" y="359" text-anchor="middle" font-size="12.5" font-weight="650" fill="${sEmerg.text}">仅终止当次问诊 · 急诊</text>
+            <text x="254" y="376" text-anchor="middle" font-size="10.5" fill="${sEmerg.sub}">拦截报告 · 不锁死整个会话</text>
           </g>
-          <g class="svg-click ${sNeed.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="判断：需完整专业方法论？" data-action="select-node" data-entity="concept:agent" data-dbl-entity="concept:agent">
+          <g class="svg-click ${sNeed.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="判断：进入专业问诊？" data-action="select-node" data-entity="concept:agent" data-dbl-entity="concept:agent">
             <polygon class="box" points="462,122 538,168 462,214 386,168" fill="${sNeed.fill}" stroke="${sNeed.stroke}" stroke-width="${sNeed.sw}"/>
-            <text x="462" y="165" text-anchor="middle" font-size="12" font-weight="650" fill="${sNeed.text}">需完整专业</text>
-            <text x="462" y="181" text-anchor="middle" font-size="12" font-weight="650" fill="${sNeed.text}">方法论？</text>
+            <text x="462" y="165" text-anchor="middle" font-size="12" font-weight="650" fill="${sNeed.text}">进入专业</text>
+            <text x="462" y="181" text-anchor="middle" font-size="12" font-weight="650" fill="${sNeed.text}">问诊？</text>
           </g>
-          <g class="svg-click ${sPlain.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="普通对话仅出 Message" data-action="select-node" data-entity="concept:message" data-dbl-entity="concept:message">
-            <rect class="box" x="568" y="38" width="196" height="56" rx="8" fill="${sPlain.fill}" stroke="${sPlain.stroke}" stroke-width="${sPlain.sw}"/>
-            <text x="666" y="63" text-anchor="middle" font-size="13.5" font-weight="650" fill="${sPlain.text}">普通对话 · 仅出 Message</text>
-            <text x="666" y="81" text-anchor="middle" font-size="11" fill="${sPlain.sub}">不加载 Skill · 闲聊不伪造引用</text>
+          <g class="svg-click ${sPlain.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="GeneralAgent 普通对话" data-action="select-node" data-entity="concept:message" data-dbl-entity="concept:message">
+            <rect class="box" x="564" y="38" width="204" height="56" rx="8" fill="${sPlain.fill}" stroke="${sPlain.stroke}" stroke-width="${sPlain.sw}"/>
+            <text x="666" y="63" text-anchor="middle" font-size="13.5" font-weight="650" fill="${sPlain.text}">GeneralAgent 普通对话</text>
+            <text x="666" y="81" text-anchor="middle" font-size="11" fill="${sPlain.sub}">闲聊直答 · 按需发起问诊提议</text>
           </g>
-          <g class="svg-click ${sSkill.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="加载内置 Skill" data-action="select-node" data-entity="concept:skill" data-dbl-entity="concept:skill">
-            <rect class="box" x="512" y="250" width="142" height="64" rx="8" fill="${sSkill.fill}" stroke="${sSkill.stroke}" stroke-width="${sSkill.sw}"/>
-            <text x="583" y="278" text-anchor="middle" font-size="13.5" font-weight="650" fill="${sSkill.text}">加载内置 Skill</text>
-            <text x="583" y="298" text-anchor="middle" font-size="11" fill="${sSkill.sub}">跨多轮问诊规范</text>
+          <g class="svg-click ${sSkill.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="Inquire Tree 阶段 1 至 2 动态问诊" data-action="select-node" data-entity="concept:skill" data-dbl-entity="concept:skill">
+            <rect class="box" x="506" y="250" width="150" height="64" rx="8" fill="${sSkill.fill}" stroke="${sSkill.stroke}" stroke-width="${sSkill.sw}"/>
+            <text x="581" y="278" text-anchor="middle" font-size="13.5" font-weight="650" fill="${sSkill.text}">Inquire Tree 问诊</text>
+            <text x="581" y="298" text-anchor="middle" font-size="11" fill="${sSkill.sub}">阶段 1–2 动态采症</text>
           </g>
           <g class="svg-click ${sEnough.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="判断：关键信息充分？" data-action="select-node" data-entity="concept:task" data-dbl-entity="concept:task">
             <polygon class="box" points="754,236 824,282 754,328 684,282" fill="${sEnough.fill}" stroke="${sEnough.stroke}" stroke-width="${sEnough.sw}"/>
             <text x="754" y="279" text-anchor="middle" font-size="12" font-weight="650" fill="${sEnough.text}">关键信息</text>
             <text x="754" y="295" text-anchor="middle" font-size="12" font-weight="650" fill="${sEnough.text}">充分？</text>
           </g>
-          <g class="svg-click ${sCap.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="共享 RAG 与受控 Tool" data-action="select-node" data-entity="concept:tool" data-dbl-entity="concept:tool">
-            <rect class="box" x="730" y="136" width="132" height="64" rx="8" fill="${sCap.fill}" stroke="${sCap.stroke}" stroke-width="${sCap.sw}"/>
-            <text x="796" y="164" text-anchor="middle" font-size="13" font-weight="650" fill="${sCap.text}">共享 RAG / Tool</text>
-            <text x="796" y="184" text-anchor="middle" font-size="11" fill="${sCap.sub}">取证 · 鉴别核对</text>
+          <g class="svg-click ${sCap.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="阶段 3 收束与共享知识核对" data-action="select-node" data-entity="concept:rag" data-dbl-entity="concept:rag">
+            <rect class="box" x="726" y="136" width="138" height="64" rx="8" fill="${sCap.fill}" stroke="${sCap.stroke}" stroke-width="${sCap.sw}"/>
+            <text x="795" y="164" text-anchor="middle" font-size="13" font-weight="650" fill="${sCap.text}">知识核对 / 收束</text>
+            <text x="795" y="184" text-anchor="middle" font-size="11" fill="${sCap.sub}">共享 RAG · 阶段 3</text>
           </g>
-          <g class="svg-click ${sOut.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="回复与预定义产物" data-action="select-node" data-entity="concept:artifact" data-dbl-entity="concept:artifact">
-            <rect class="box" x="892" y="128" width="116" height="80" rx="8" fill="${sOut.fill}" stroke="${sOut.stroke}" stroke-width="${sOut.sw}"/>
-            <text x="950" y="162" text-anchor="middle" font-size="13" font-weight="650" fill="${sOut.text}">回复与产物</text>
-            <text x="950" y="182" text-anchor="middle" font-size="10.5" fill="${sOut.sub}">引用 + Artifact</text>
-            <text x="950" y="197" text-anchor="middle" font-size="10.5" fill="${sOut.sub}">附边界提示</text>
+          <g class="svg-click ${sOut.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="SSE 流式交付与 7 模块报告" data-action="select-node" data-entity="concept:artifact" data-dbl-entity="concept:artifact">
+            <rect class="box" x="890" y="128" width="118" height="80" rx="8" fill="${sOut.fill}" stroke="${sOut.stroke}" stroke-width="${sOut.sw}"/>
+            <text x="949" y="160" text-anchor="middle" font-size="13" font-weight="650" fill="${sOut.text}">SSE 流式交付</text>
+            <text x="949" y="180" text-anchor="middle" font-size="10.5" fill="${sOut.sub}">回复 + 7 模块报告</text>
+            <text x="949" y="196" text-anchor="middle" font-size="10.5" fill="${sOut.sub}">完成后回普通对话</text>
           </g>
         </svg>
       `;
@@ -1556,20 +1569,20 @@
             <text x="167" y="52" text-anchor="middle" font-size="14" font-weight="650" fill="${sQ.text}">专业医学提问</text>
             <text x="167" y="72" text-anchor="middle" font-size="11" fill="${sQ.sub}">知识问答 / 医学文献问答</text>
           </g>
-          <g class="svg-click ${sLocal.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="本地可控混合知识库检索" data-action="select-node" data-entity="concept:kb" data-dbl-entity="concept:kb">
+          <g class="svg-click ${sLocal.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="本地共享知识库检索" data-action="select-node" data-entity="concept:kb" data-dbl-entity="concept:kb">
             <rect class="box" x="368" y="24" width="232" height="64" rx="8" fill="${sLocal.fill}" stroke="${sLocal.stroke}" stroke-width="${sLocal.sw}"/>
-            <text x="484" y="52" text-anchor="middle" font-size="14" font-weight="650" fill="${sLocal.text}">本地可控混合知识库检索</text>
-            <text x="484" y="72" text-anchor="middle" font-size="11" fill="${sLocal.sub}">结构化条目 + 可定位原文切片</text>
+            <text x="484" y="52" text-anchor="middle" font-size="14" font-weight="650" fill="${sLocal.text}">本地共享知识库检索</text>
+            <text x="484" y="72" text-anchor="middle" font-size="11" fill="${sLocal.sub}">痞满 4 篇试点 · 防外发门禁</text>
           </g>
           <g class="svg-click ${sJudge.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="判断：本地证据是否充分？" data-action="select-node" data-entity="concept:rag" data-dbl-entity="concept:rag">
             <polygon class="box" points="484,120 606,184 484,248 362,184" fill="${sJudge.fill}" stroke="${sJudge.stroke}" stroke-width="${sJudge.sw}"/>
             <text x="484" y="178" text-anchor="middle" font-size="14" font-weight="650" fill="${sJudge.text}">本地证据是否充分？</text>
-            <text x="484" y="198" text-anchor="middle" font-size="11" fill="${sJudge.sub}">相关性 · 来源质量 · LLM 支持度</text>
+            <text x="484" y="198" text-anchor="middle" font-size="11" fill="${sJudge.sub}">相关性 · 授权门禁 · 防虚构支持度</text>
           </g>
-          <g class="svg-click ${sExt.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="限定来源外部补证" data-action="select-node" data-entity="concept:evidence" data-dbl-entity="concept:evidence">
-            <rect class="box" x="68" y="246" width="216" height="62" rx="8" fill="${sExt.fill}" stroke="${sExt.stroke}" stroke-width="${sExt.sw}"/>
+          <g class="svg-click ${sExt.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="限定来源外部补证（RQ2 规划）" data-action="select-node" data-entity="concept:evidence" data-dbl-entity="concept:evidence">
+            <rect class="box" x="68" y="246" width="216" height="62" rx="8" fill="${sExt.fill}" stroke="${sExt.stroke}" stroke-width="${sExt.sw}" stroke-dasharray="4 3"/>
             <text x="176" y="273" text-anchor="middle" font-size="13.5" font-weight="650" fill="${sExt.text}">限定来源外部补证</text>
-            <text x="176" y="293" text-anchor="middle" font-size="11" fill="${sExt.sub}">隐私脱敏查询 · 白名单数据库</text>
+            <text x="176" y="293" text-anchor="middle" font-size="11" fill="${sExt.sub}">白名单脱敏检索（RQ2 规划）</text>
           </g>
           <g class="svg-click ${sRecheck.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="整合与二次核验" data-action="select-node" data-entity="concept:evidence" data-dbl-entity="concept:evidence">
             <rect class="box" x="250" y="340" width="176" height="64" rx="8" fill="${sRecheck.fill}" stroke="${sRecheck.stroke}" stroke-width="${sRecheck.sw}"/>
@@ -1614,15 +1627,15 @@
           ${aFlow("M 572 238 L 572 316", "eo_valid_stop", "#9F2D20", false)}
           <text x="584" y="282" font-size="11.5" font-weight="600" fill="#9F2D20">否 · 模糊缺失 / 越界开方</text>
 
-          <g class="svg-click ${sOwn.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="自有问诊记录产物" data-action="select-node" data-entity="concept:artifact" data-dbl-entity="concept:artifact">
+          <g class="svg-click ${sOwn.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="自有 7 模块问诊报告" data-action="select-node" data-entity="concept:artifact" data-dbl-entity="concept:artifact">
             <rect class="box" x="28" y="72" width="190" height="64" rx="8" fill="${sOwn.fill}" stroke="${sOwn.stroke}" stroke-width="${sOwn.sw}"/>
-            <text x="123" y="100" text-anchor="middle" font-size="13.5" font-weight="650" fill="${sOwn.text}">自有问诊记录产物</text>
-            <text x="123" y="120" text-anchor="middle" font-size="11" fill="${sOwn.sub}">默认私有 · 需用户主动授权</text>
+            <text x="123" y="100" text-anchor="middle" font-size="13.5" font-weight="650" fill="${sOwn.text}">自有 7 模块问诊报告</text>
+            <text x="123" y="120" text-anchor="middle" font-size="11" fill="${sOwn.sub}">已落地 · 默认私有</text>
           </g>
           <g class="svg-click ${sExt.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="外部问诊单或医生处方" data-action="select-node" data-entity="concept:artifact" data-dbl-entity="concept:artifact">
-            <rect class="box" x="28" y="216" width="190" height="64" rx="8" fill="${sExt.fill}" stroke="${sExt.stroke}" stroke-width="${sExt.sw}"/>
+            <rect class="box" x="28" y="216" width="190" height="64" rx="8" fill="${sExt.fill}" stroke="${sExt.stroke}" stroke-width="${sExt.sw}" stroke-dasharray="4 3"/>
             <text x="123" y="244" text-anchor="middle" font-size="13.5" font-weight="650" fill="${sExt.text}">外部问诊单 / 医生处方</text>
-            <text x="123" y="264" text-anchor="middle" font-size="11" fill="${sExt.sub}">外部上传 · 真实性不可默认</text>
+            <text x="123" y="264" text-anchor="middle" font-size="11" fill="${sExt.sub}">规划边界 · 真实性不可默认</text>
           </g>
           <g class="svg-click ${sAuth.dim ? "svg-dim" : ""}" tabindex="0" role="button" aria-label="授权与来源区分" data-action="select-node" data-entity="concept:safety" data-dbl-entity="concept:safety">
             <rect class="box" x="286" y="142" width="162" height="68" rx="8" fill="${sAuth.fill}" stroke="${sAuth.stroke}" stroke-width="${sAuth.sw}"/>
@@ -1712,12 +1725,325 @@
           <div class="legend-bar mono">
             <span>◆ 菱形=条件判断 &nbsp;&nbsp; ↺ 虚线=追问/复核回环 &nbsp;&nbsp; ╍ 红虚线=安全约束或证据不足降级出口</span>
             <div class="arch-legend-actions">
-              ${state.archMech === "routing" ? `<button type="button" class="arch-jump-btn" data-action="arch-mech" data-key="skills">展开 02 Skill 源码（Inquire Tree）→</button>` : ""}
+              ${state.archMech === "routing" ? `<button type="button" class="arch-jump-btn" data-action="arch-mech" data-key="context">展开 02 上下文与观察（L1–L7）→</button><button type="button" class="arch-jump-btn" data-action="arch-mech" data-key="skills">展开 03 Skill 源码 →</button>` : ""}
               <button type="button" style="border:0;background:transparent;color:var(--accent-pine);font-weight:600;" data-action="open-source" data-key="${m.source}">📖 展开机制基线原文 ›</button>
             </div>
           </div>
         `}
       </div>
+    `;
+  }
+
+  /* =========================================================================
+     CONTEXT & ASYNC OBSERVER · SPLIT TWO 6-NODE CLEAN DIAGRAMS (ARCHITECTURE 02)
+     ========================================================================= */
+  function renderContextFocusStrip(kind, key) {
+    const ca = DATA.contextArch;
+    if (!ca || !key) return "";
+    const item = kind === "layer" ? ca.layers[key] : ca.workers[key];
+    if (!item) return "";
+    const isWarn = key === "l5" || key === "ctx_gate";
+    const isSafety = key === "temp_token";
+    return `
+      <div class="it-detail-strip ${isSafety ? "safety" : (isWarn ? "warn" : "")}">
+        <div class="it-detail-main">
+          <div class="it-detail-head">
+            <span class="it-layer-pill mono">${esc(item.layer)}</span>
+            <strong>${esc(item.title)}</strong>
+            ${item.path ? `<span class="mono" style="font-size:11px;color:var(--ink-muted);">${esc(item.path)}</span>` : ""}
+          </div>
+          <p class="it-detail-text">${esc(item.summary)}</p>
+          <div class="it-dep-pills">
+            ${(item.deps || []).map((d) => `<span class="it-dep-pill mono">${esc(d)}</span>`).join("")}
+          </div>
+        </div>
+        <button type="button" class="focus-ghost-btn mono" data-action="ctx-clear" aria-label="关闭节点说明">✕</button>
+      </div>
+    `;
+  }
+
+  function renderContextLayersSvg() {
+    const sel = (k) => state.ctxFocus && state.ctxFocus.kind === "layer" && state.ctxFocus.key === k;
+    const nbox = (k, baseFill = "#FFFFFF", baseStroke = "#C2CCBA") => {
+      if (sel(k)) return { fill: "#1C4B39", stroke: "#1C4B39", text: "#FFFFFF", sub: "rgba(255,255,255,0.84)", pillBg: "rgba(255,255,255,0.18)", pillTxt: "#FFFFFF", sw: 2.1 };
+      return { fill: baseFill, stroke: baseStroke, text: "#141C18", sub: "#67766E", pillBg: "#E6F1EB", pillTxt: "#1C4B39", sw: 1.25 };
+    };
+    const s12 = nbox("l12");
+    const s34 = nbox("l34");
+    const s5 = sel("l5")
+      ? { fill: "#1C4B39", stroke: "#1C4B39", text: "#FFFFFF", sub: "rgba(255,255,255,0.84)", pillBg: "rgba(255,255,255,0.18)", pillTxt: "#FFFFFF", sw: 2.1 }
+      : { fill: "#F7F7F2", stroke: "#94A3B8", text: "#334155", sub: "#64748B", pillBg: "#E2E8F0", pillTxt: "#475569", sw: 1.2 };
+    const s67 = nbox("l67");
+    const sAsm = nbox("assembler", "#F1F7F4", "#2A6A51");
+    const sOut = nbox("llm_in", "#FFFFFF", "#2A6A51");
+
+    return `
+      <svg class="svg-diagram" viewBox="0 0 1020 366" role="img" aria-label="图一：L1至L7分层上下文组装示意图">
+        <defs>
+          <marker id="ctx-arr-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#2A6A51"/></marker>
+        </defs>
+
+        <!-- Band Labels -->
+        <text x="28" y="22" class="mono" font-size="10.5" font-weight="650" fill="#1C4B39">指令层 · INSTRUCTIONS（L1–L4）</text>
+        <line x1="28" y1="189" x2="392" y2="189" stroke="#DCE1D5" stroke-width="1" stroke-dasharray="4 3"/>
+        <text x="28" y="209" class="mono" font-size="10.5" font-weight="650" fill="#475569">数据层 · DATA（L5–L7）</text>
+
+        <!-- Clean Orthogonal Bus: 4 Layer Cards -> ContextAssembler -> LLM Input -->
+        <path class="svg-edge" d="M 392 64 L 456 64 L 456 189" fill="none" stroke="#2A6A51" stroke-width="1.5" stroke-linejoin="round"/>
+        <path class="flow-alive" d="M 392 64 L 456 64 L 456 189" fill="none" stroke="#1C4B39" stroke-width="1.6" opacity="0.5"/>
+        <path class="svg-edge" d="M 392 140 L 456 140" fill="none" stroke="#2A6A51" stroke-width="1.5"/>
+        <path class="svg-edge" d="M 392 249 L 456 249" fill="none" stroke="#94A3B8" stroke-width="1.35" stroke-dasharray="4 3"/>
+        <path class="svg-edge" d="M 392 323 L 456 323 L 456 189" fill="none" stroke="#2A6A51" stroke-width="1.5" stroke-linejoin="round"/>
+        <path class="flow-alive" d="M 392 323 L 456 323 L 456 189" fill="none" stroke="#1C4B39" stroke-width="1.6" opacity="0.5"/>
+
+        <line class="svg-edge" x1="456" y1="189" x2="518" y2="189" stroke="#1C4B39" stroke-width="1.7" marker-end="url(#ctx-arr-pine)"/>
+        <path class="flow-alive" d="M 456 189 L 518 189" fill="none" stroke="#1C4B39" stroke-width="1.8" opacity="0.55"/>
+        <text x="487" y="177" text-anchor="middle" font-size="10.5" fill="#4A5951">分区组装</text>
+
+        <line class="svg-edge" x1="730" y1="189" x2="786" y2="189" stroke="#1C4B39" stroke-width="1.7" marker-end="url(#ctx-arr-pine)"/>
+        <path class="flow-alive" d="M 730 189 L 786 189" fill="none" stroke="#1C4B39" stroke-width="1.8" opacity="0.55"/>
+        <text x="758" y="177" text-anchor="middle" font-size="10.5" fill="#1C4B39">本轮输入</text>
+
+        <!-- Node 1: L1-L2 -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 L1 至 L2 系统与用户指令" data-action="ctx-select" data-kind="layer" data-key="l12">
+          <rect class="box" x="28" y="32" width="364" height="64" rx="9" fill="${s12.fill}" stroke="${s12.stroke}" stroke-width="${s12.sw}"/>
+          <rect x="42" y="42" width="52" height="18" rx="9" fill="${s12.pillBg}"/>
+          <text x="68" y="54.5" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="${s12.pillTxt}">L1–L2</text>
+          <text x="104" y="56" font-size="13.5" font-weight="680" fill="${s12.text}">系统安全边界与用户指令</text>
+          <text x="42" y="81" font-size="11" fill="${s12.sub}">身份底线 · AccountPreference（临时模式 L2 为空）</text>
+        </g>
+
+        <!-- Node 2: L3-L4 -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 L3 至 L4 会话事实与渐进 Skill" data-action="ctx-select" data-kind="layer" data-key="l34">
+          <rect class="box" x="28" y="108" width="364" height="64" rx="9" fill="${s34.fill}" stroke="${s34.stroke}" stroke-width="${s34.sw}"/>
+          <rect x="42" y="118" width="52" height="18" rx="9" fill="${s34.pillBg}"/>
+          <text x="68" y="130.5" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="${s34.pillTxt}">L3–L4</text>
+          <text x="104" y="132" font-size="13.5" font-weight="680" fill="${s34.text}">会话原子事实与渐进 Skill</text>
+          <text x="42" y="157" font-size="11" fill="${s34.sub}">ChatContextItem · 按阶段白名单读取 Skill 规范</text>
+        </g>
+
+        <!-- Node 3: L5 Reserved -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 L5 预留长期记忆与纵向档案槽位" data-action="ctx-select" data-kind="layer" data-key="l5">
+          <rect class="box" x="28" y="218" width="364" height="62" rx="9" fill="${s5.fill}" stroke="${s5.stroke}" stroke-width="${s5.sw}" stroke-dasharray="${sel("l5") ? "" : "5 3.5"}"/>
+          <rect x="42" y="228" width="84" height="18" rx="9" fill="${s5.pillBg}"/>
+          <text x="84" y="240.5" text-anchor="middle" class="mono" font-size="9.8" font-weight="700" fill="${s5.pillTxt}">L5 · PR #4B</text>
+          <text x="136" y="242" font-size="13.5" font-weight="680" fill="${s5.text}">长期记忆与纵向档案（预留）</text>
+          <text x="42" y="266" font-size="11" fill="${s5.sub}">L5a 普通 Memory / L5b 授权纵向记录 · 当前只读空槽</text>
+        </g>
+
+        <!-- Node 4: L6-L7 -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 L6 历史压缩与 L7 共享知识" data-action="ctx-select" data-kind="layer" data-key="l67">
+          <rect class="box" x="28" y="292" width="364" height="62" rx="9" fill="${s67.fill}" stroke="${s67.stroke}" stroke-width="${s67.sw}"/>
+          <rect x="42" y="302" width="52" height="18" rx="9" fill="${s67.pillBg}"/>
+          <text x="68" y="314.5" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="${s67.pillTxt}">L6–L7</text>
+          <text x="104" y="316" font-size="13.5" font-weight="680" fill="${s67.text}">历史压缩 + 共享知识检索</text>
+          <text x="42" y="340" font-size="11" fill="${s67.sub}">ProcessHistory 按需重读 · Knowledge 防外发门禁</text>
+        </g>
+
+        <!-- Node 5: ContextAssembler -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 ContextAssembler 分层组装器" data-action="ctx-select" data-kind="layer" data-key="assembler">
+          <rect class="box" x="520" y="132" width="210" height="114" rx="10" fill="${sAsm.fill}" stroke="${sAsm.stroke}" stroke-width="${sAsm.sw}"/>
+          <text x="625" y="156" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="${sel("assembler") ? "rgba(255,255,255,0.8)" : "#2A6A51"}">CONTEXT ASSEMBLER</text>
+          <text x="625" y="182" text-anchor="middle" font-size="14.5" font-weight="700" fill="${sAsm.text}">分层上下文组装器</text>
+          <text x="625" y="206" text-anchor="middle" font-size="11" fill="${sAsm.sub}">指令层与数据层严格分区</text>
+          <text x="625" y="225" text-anchor="middle" font-size="11" fill="${sAsm.sub}">双模式裁剪 · 本地模型锁定</text>
+        </g>
+
+        <!-- Node 6: LLM Turn Input -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看本轮 LLM 输入" data-action="ctx-select" data-kind="layer" data-key="llm_in">
+          <rect class="box" x="788" y="132" width="204" height="114" rx="10" fill="${sOut.fill}" stroke="${sOut.stroke}" stroke-width="${sOut.sw}"/>
+          <text x="890" y="156" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="${sel("llm_in") ? "rgba(255,255,255,0.8)" : "#2A6A51"}">TURN INPUT</text>
+          <text x="890" y="182" text-anchor="middle" font-size="14.5" font-weight="700" fill="${sOut.text}">本轮 LLM 输入</text>
+          <text x="890" y="206" text-anchor="middle" font-size="11" fill="${sOut.sub}">多角色模型按需调用</text>
+          <text x="890" y="225" text-anchor="middle" font-size="11" fill="${sOut.sub}">数据库全量 ≠ 本轮上下文</text>
+        </g>
+      </svg>
+    `;
+  }
+
+  function renderContextWorkerSvg() {
+    const sel = (k) => state.ctxFocus && state.ctxFocus.kind === "worker" && state.ctxFocus.key === k;
+    const wbox = (k, baseFill = "#FFFFFF", baseStroke = "#C2CCBA") => {
+      if (sel(k)) return { fill: "#1C4B39", stroke: "#1C4B39", text: "#FFFFFF", sub: "rgba(255,255,255,0.84)", sw: 2.1 };
+      return { fill: baseFill, stroke: baseStroke, text: "#141C18", sub: "#67766E", sw: 1.25 };
+    };
+    const sTurn = wbox("online_turn", "#F1F7F4", "#2A6A51");
+    const sQueue = wbox("obs_queue");
+    const sWorker = wbox("obs_worker");
+    const sGate = wbox("ctx_gate", "#FBFBF7", "#B45309");
+    const sTmpIn = wbox("temp_entry");
+    const sTmpTok = wbox("temp_token");
+    const sZeroSel = sel("temp_token");
+
+    return `
+      <svg class="svg-diagram" viewBox="0 0 1020 336" role="img" aria-label="图二：正式账户异步Observer与无痕临时模式物理隔离示意图">
+        <defs>
+          <marker id="w-arr-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#2A6A51"/></marker>
+          <marker id="w-arr-safe" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#9F2D20"/></marker>
+        </defs>
+
+        <!-- MODE A: Formal Account Async Pipeline -->
+        <text x="28" y="26" class="mono" font-size="10.5" font-weight="650" fill="#1C4B39">MODE A · 正式账户模式（Account 归属 · CSRF + Fencing Token · 异步不阻塞在线响应）</text>
+
+        <line class="svg-edge" x1="236" y1="83" x2="274" y2="83" stroke="#1C4B39" stroke-width="1.6" marker-end="url(#w-arr-pine)"/>
+        <path class="flow-alive" d="M 236 83 L 274 83" fill="none" stroke="#1C4B39" stroke-width="1.7" opacity="0.55"/>
+        <line class="svg-edge" x1="478" y1="83" x2="516" y2="83" stroke="#1C4B39" stroke-width="1.6" marker-end="url(#w-arr-pine)"/>
+        <path class="flow-alive" d="M 478 83 L 516 83" fill="none" stroke="#1C4B39" stroke-width="1.7" opacity="0.55"/>
+        <line class="svg-edge" x1="734" y1="83" x2="772" y2="83" stroke="#1C4B39" stroke-width="1.6" marker-end="url(#w-arr-pine)"/>
+        <path class="flow-alive" d="M 734 83 L 772 83" fill="none" stroke="#1C4B39" stroke-width="1.7" opacity="0.55"/>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看在线主链路落库" data-action="ctx-select" data-kind="worker" data-key="online_turn">
+          <rect class="box" x="28" y="42" width="208" height="82" rx="9" fill="${sTurn.fill}" stroke="${sTurn.stroke}" stroke-width="${sTurn.sw}"/>
+          <text x="132" y="70" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sTurn.text}">在线主链路落库</text>
+          <text x="132" y="91" text-anchor="middle" font-size="11" fill="${sTurn.sub}">原子写入 ChatTurn</text>
+          <text x="132" y="109" text-anchor="middle" font-size="10.5" fill="${sTurn.sub}">Fencing Token 防并发覆写</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看入队 ObserverJob" data-action="ctx-select" data-kind="worker" data-key="obs_queue">
+          <rect class="box" x="276" y="42" width="202" height="82" rx="9" fill="${sQueue.fill}" stroke="${sQueue.stroke}" stroke-width="${sQueue.sw}"/>
+          <text x="377" y="70" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sQueue.text}">入队 ObserverJob</text>
+          <text x="377" y="91" text-anchor="middle" font-size="11" class="mono" fill="${sQueue.sub}">status = pending</text>
+          <text x="377" y="109" text-anchor="middle" font-size="10.5" fill="${sQueue.sub}">零阻塞 SSE 流式输出</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看独立 Observer Worker" data-action="ctx-select" data-kind="worker" data-key="obs_worker">
+          <rect class="box" x="518" y="42" width="216" height="82" rx="9" fill="${sWorker.fill}" stroke="${sWorker.stroke}" stroke-width="${sWorker.sw}"/>
+          <text x="626" y="70" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sWorker.text}">独立 Observer Worker</text>
+          <text x="626" y="91" text-anchor="middle" font-size="11" fill="${sWorker.sub}">SQLite CAS 认领 · 同会话 FIFO</text>
+          <text x="626" y="109" text-anchor="middle" font-size="10.5" fill="${sWorker.sub}">超时恢复 · 零 Celery 依赖</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看硬门禁写入 ChatContextItem" data-action="ctx-select" data-kind="worker" data-key="ctx_gate">
+          <rect class="box" x="774" y="42" width="218" height="82" rx="9" fill="${sGate.fill}" stroke="${sGate.stroke}" stroke-width="${sGate.sw}"/>
+          <text x="883" y="70" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sGate.text}">硬门禁写 ChatContextItem</text>
+          <text x="883" y="91" text-anchor="middle" font-size="11" fill="${sGate.sub}">禁 pending 覆盖正式决策</text>
+          <text x="883" y="109" text-anchor="middle" font-size="10.5" fill="${sGate.sub}">附来源追溯 · 回哺下轮 L3</text>
+        </g>
+
+        <!-- Clean Physical Isolation Divider -->
+        <line x1="28" y1="164" x2="992" y2="164" stroke="#C2CCBA" stroke-width="1.2" stroke-dasharray="6 4"/>
+        <rect x="370" y="152" width="280" height="24" rx="12" fill="#FDF5E9" stroke="#B45309" stroke-width="1"/>
+        <text x="510" y="168" text-anchor="middle" font-size="10.5" font-weight="650" fill="#B45309">物理隔离 · 正式落库与无痕临时零交叉</text>
+
+        <!-- MODE B: Stateless Temporary Mode -->
+        <text x="28" y="202" class="mono" font-size="10.5" font-weight="650" fill="#475569">MODE B · 无痕临时模式（/api/chat/temporary/stream · 无需登录）</text>
+
+        <line class="svg-edge" x1="320" y1="258" x2="366" y2="258" stroke="#5B6A62" stroke-width="1.55" marker-end="url(#w-arr-pine)"/>
+        <line class="svg-edge" x1="666" y1="258" x2="706" y2="258" stroke="#9F2D20" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#w-arr-safe)"/>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看无痕临时流式入口" data-action="ctx-select" data-kind="worker" data-key="temp_entry">
+          <rect class="box" x="28" y="216" width="292" height="84" rx="9" fill="${sTmpIn.fill}" stroke="${sTmpIn.stroke}" stroke-width="${sTmpIn.sw}"/>
+          <text x="174" y="245" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sTmpIn.text}">无痕临时流式入口</text>
+          <text x="174" y="266" text-anchor="middle" font-size="11" fill="${sTmpIn.sub}">白名单拒收客户端伪造历史/工具结果</text>
+          <text x="174" y="284" text-anchor="middle" font-size="10.5" fill="${sTmpIn.sub}">请求体日志脱敏（Redaction Filter）</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 HMAC 签名临时令牌" data-action="ctx-select" data-kind="worker" data-key="temp_token">
+          <rect class="box" x="368" y="216" width="298" height="84" rx="9" fill="${sTmpTok.fill}" stroke="${sTmpTok.stroke}" stroke-width="${sTmpTok.sw}"/>
+          <text x="517" y="245" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sTmpTok.text}">HMAC 签名 ephemeral_token</text>
+          <text x="517" y="266" text-anchor="middle" font-size="11" fill="${sTmpTok.sub}">服务端签发 24h 防篡改令牌（错即 400）</text>
+          <text x="517" y="284" text-anchor="middle" font-size="10.5" fill="${sTmpTok.sub}">保留 local_model_only 受限文献锁定</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看零落库零观察边界" data-action="ctx-select" data-kind="worker" data-key="temp_token">
+          <rect class="box" x="708" y="216" width="284" height="84" rx="9" fill="${sZeroSel ? "#9F2D20" : "#FCF2F0"}" stroke="#9F2D20" stroke-width="${sZeroSel ? 2.1 : 1.35}" stroke-dasharray="${sZeroSel ? "" : "5 3.5"}"/>
+          <text x="850" y="245" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sZeroSel ? "#FFFFFF" : "#9F2D20"}">严格 0 落库 · 0 Observer</text>
+          <text x="850" y="266" text-anchor="middle" font-size="11" fill="${sZeroSel ? "rgba(255,255,255,0.88)" : "#7F2319"}">不写 Account / Session / Turn / Artifact</text>
+          <text x="850" y="284" text-anchor="middle" font-size="10.5" fill="${sZeroSel ? "rgba(255,255,255,0.84)" : "#9F2D20"}">关闭即销毁 · 绝不触发后台观察任务</text>
+        </g>
+      </svg>
+    `;
+  }
+
+  function renderContextMobileLayers() {
+    return `
+      <button type="button" class="m-flow-card lit" data-action="ctx-select" data-kind="layer" data-key="l12"><strong>L1–L2 · 系统安全边界与用户指令</strong><div style="font-size:12px;color:var(--ink-secondary);">指令层 · AccountPreference（临时模式 L2 为空）</div></button>
+      <button type="button" class="m-flow-card lit" data-action="ctx-select" data-kind="layer" data-key="l34"><strong>L3–L4 · 会话原子事实与渐进 Skill</strong><div style="font-size:12px;color:var(--ink-secondary);">指令层 · ChatContextItem + 白名单加载规范</div></button>
+      <button type="button" class="m-flow-card gate" data-action="ctx-select" data-kind="layer" data-key="l5"><strong>L5 · 长期记忆与纵向档案（PR #4B 预留）</strong><div style="font-size:12px;color:var(--ink-secondary);">数据层 · 当前只读空槽位，严禁静默混写</div></button>
+      <button type="button" class="m-flow-card" data-action="ctx-select" data-kind="layer" data-key="l67"><strong>L6 历史压缩 + L7 共享知识检索</strong><div style="font-size:12px;color:var(--ink-secondary);">数据层 · ProcessHistory 重读 + 防外发门禁</div></button>
+      <div class="m-arrow">↓ 分区隔离组装</div>
+      <button type="button" class="m-flow-card lit" data-action="ctx-select" data-kind="layer" data-key="assembler"><strong>ContextAssembler → 本轮 LLM 最小必要输入</strong><div style="font-size:12px;color:var(--accent-pine);">数据库全量 ≠ 本轮模型上下文</div></button>
+    `;
+  }
+
+  function renderContextMobileWorkers() {
+    return `
+      <button type="button" class="m-flow-card lit" data-action="ctx-select" data-kind="worker" data-key="online_turn"><strong>MODE A · 在线落库 ChatTurn</strong><div style="font-size:12px;color:var(--ink-secondary);">正式账户 · CSRF + Fencing Token 并发保护</div></button>
+      <div class="m-arrow">↓ 追加 ObserverJob（pending，不阻塞流式）</div>
+      <button type="button" class="m-flow-card" data-action="ctx-select" data-kind="worker" data-key="obs_worker"><strong>独立 Observer Worker</strong><div style="font-size:12px;color:var(--ink-secondary);">CAS 原子认领 · 同会话 FIFO · 零 Celery</div></button>
+      <div class="m-arrow">↓ 后端硬门禁审核</div>
+      <button type="button" class="m-flow-card warn" data-action="ctx-select" data-kind="worker" data-key="ctx_gate"><strong>写入 ChatContextItem（回哺下轮 L3）</strong><div style="font-size:12px;">禁 pending 覆盖 formal_decision · 附来源追溯</div></button>
+      <div class="m-arrow">── 物理隔离 · 零交叉 ──</div>
+      <button type="button" class="m-flow-card exit" data-action="ctx-select" data-kind="worker" data-key="temp_token"><strong>MODE B · 无痕临时模式（0 落库 · 0 Observer）</strong><div style="font-size:12px;margin-top:2px;">仅信服务端 HMAC ephemeral_token · 日志脱敏 · 保留本地文献锁</div></button>
+    `;
+  }
+
+  function renderContextArchSection() {
+    const ca = DATA.contextArch;
+    if (!ca) return "";
+    const showLayers = state.ctxTab === "all" || state.ctxTab === "layers";
+    const showWorkers = state.ctxTab === "all" || state.ctxTab === "workers";
+    const layerFocus = state.ctxFocus && state.ctxFocus.kind === "layer" ? renderContextFocusStrip("layer", state.ctxFocus.key) : "";
+    const workerFocus = state.ctxFocus && state.ctxFocus.kind === "worker" ? renderContextFocusStrip("worker", state.ctxFocus.key) : "";
+
+    return `
+      <section id="context-observer-arch" class="it-section" aria-label="分层上下文与异步观察架构">
+        <div class="it-skill-bar">
+          <div class="it-skill-meta">
+            <span class="mono" style="font-size:11px;color:var(--ink-muted);">拆分为两张 6 节点小图：</span>
+            <span class="it-active-skill">
+              <span class="it-live-dot" aria-hidden="true"></span>
+              <strong>L1–L7 上下文 · 异步 Observer · 双模式隔离</strong>
+            </span>
+          </div>
+          <div class="it-skill-controls">
+            <div class="seg-bar" role="group" aria-label="上下文视图切换">
+              <button type="button" class="seg-btn ${state.ctxTab === "all" ? "active" : ""}" data-action="ctx-tab" data-key="all">双图并览</button>
+              <button type="button" class="seg-btn ${state.ctxTab === "layers" ? "active" : ""}" data-action="ctx-tab" data-key="layers">图一 · 分层上下文</button>
+              <button type="button" class="seg-btn ${state.ctxTab === "workers" ? "active" : ""}" data-action="ctx-tab" data-key="workers">图二 · 异步与双模式</button>
+            </div>
+            <button type="button" class="arch-source-link mono" data-action="open-source" data-key="context-observer">📖 基线原文 §6.1 ›</button>
+          </div>
+        </div>
+
+        ${showLayers ? `
+          <div class="plate it-plate">
+            <div class="plate-toolbar">
+              <div class="it-card-head">
+                <span class="mono it-fig-tag">FIG 01</span>
+                <strong>分层上下文组装（L1–L7）· 指令层与数据层分区</strong>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--ink-muted);">点击任意节点查看对应源码模块与边界约束</span>
+            </div>
+            <div class="svg-canvas-wrap desktop-svg-only">${renderContextLayersSvg()}</div>
+            <div class="mobile-flow-stack">${renderContextMobileLayers()}</div>
+            ${layerFocus}
+            <div class="legend-bar mono">
+              <span>实线边框=当前已落地模块 &nbsp;&nbsp; 虚线边框=PR #4B 只读预留槽位（不静默混写）</span>
+              <span>backend/agent_runtime/context_assembly.py</span>
+            </div>
+          </div>
+        ` : ""}
+
+        ${showWorkers ? `
+          <div class="plate it-plate">
+            <div class="plate-toolbar">
+              <div class="it-card-head">
+                <span class="mono it-fig-tag">FIG 02</span>
+                <strong>正式账户异步 Observer 与无痕临时模式物理隔离</strong>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--ink-muted);">点击任意节点查看并发保护、FIFO 与零落库防线</span>
+            </div>
+            <div class="svg-canvas-wrap desktop-svg-only">${renderContextWorkerSvg()}</div>
+            <div class="mobile-flow-stack">${renderContextMobileWorkers()}</div>
+            ${workerFocus}
+            <div class="legend-bar mono">
+              <span>上轨=正式账户持久化 + 独立 Worker 异步回哺 L3 &nbsp;&nbsp; 下轨=无痕临时 0 落库 · HMAC 防篡改</span>
+              <span>observer.py · temporary_service.py</span>
+            </div>
+          </div>
+        ` : ""}
+      </section>
     `;
   }
 
@@ -2375,7 +2701,7 @@
           <div>
             <div class="eyebrow">
               <span>RESEARCH · 科学证据链双主线</span>
-              <span class="status-chip">开题调研准备期 · 尚无实测</span>
+              <span class="status-chip">工程原型已落地 · 实证实验待开展</span>
             </div>
             <h1 class="stage-title">两条已确认研究主线与实验路径</h1>
             <p class="stage-sub">围绕导师指出的「说得对 / 做得专业」与「说得有据」两大核心难点并行展开。点击任一主线直接进入完整研究与证据链路。</p>
@@ -2435,8 +2761,8 @@
           </div>
 
           <div class="legend-bar" style="margin-top:2px;">
-            <span><strong>首批真实研究材料（筹备中）：</strong>四类任务代表场景卡 · 问诊访谈提纲 · 1 条可定位原文的知识问答正例及反例（核验后归档至 <code class="mono">docs/research.md</code>）。</span>
-            <span class="mono">尚无实测结果 · 严格区分设计假设与实验证据</span>
+            <span><strong>工程与研究边界：</strong>Shared Knowledge 试点、Pydantic AI 运行时与 Vue 3 工作台已合入 master；四类任务代表场景卡、问诊访谈提纲与对照实证材料待核验后归档至 <code class="mono">docs/research.md</code>。</span>
+            <span class="mono">尚无临床/消融实测 · 严格区分工程原型与学术证据</span>
           </div>
         </div>
       `;
@@ -2656,11 +2982,19 @@
         run: () => navigate("research", k, false)
       });
     });
+    if (DATA.contextArch) {
+      list.push({
+        group: "课题任务与运行推演", code: "Context", title: DATA.contextArch.title,
+        snippet: "L1–L7 分层上下文组装、四类信息资产边界、异步 Observer Worker 与无痕临时双模式物理隔离",
+        dest: "架构 · 02 ›",
+        run: () => navigate("architecture", { mech: "context", caseId: null }, false)
+      });
+    }
     if (DATA.inquireTree) {
       list.push({
         group: "课题任务与运行推演", code: "Skill", title: DATA.inquireTree.title,
         snippet: "8 文件依赖关系图与四阶段执行流程图（开始问诊 → 动态问诊 → 收束判断 → 生成报告）",
-        dest: "架构 · 02 ›",
+        dest: "架构 · 03 ›",
         run: () => navigate("architecture", { mech: "skills", caseId: null }, false)
       });
     }
@@ -2788,6 +3122,16 @@
     Object.values(DATA.mechanisms).forEach((m) => {
       if (!DATA.chapters[m.source]) errors.push(`机制章节未登记: ${m.id} -> ${m.source}`);
       referencedAnchors.add(m.source);
+    });
+
+    Object.entries(DATA.tasks).forEach(([tk, tv]) => {
+      if (tv.archTarget) {
+        const mech = DATA.mechanisms[tv.archTarget.mech];
+        if (!mech) errors.push(`任务架构跳转悬空: ${tk} -> ${tv.archTarget.mech}`);
+        else if (tv.archTarget.caseId && (!mech.cases || !mech.cases[tv.archTarget.caseId])) {
+          errors.push(`任务推演场景悬空: ${tk} -> ${tv.archTarget.mech}/${tv.archTarget.caseId}`);
+        }
+      }
     });
 
     // 2. Real Markdown anchor verification (NEVER claims passed if offline/unavailable!)
@@ -3065,11 +3409,23 @@
     } else if (act === "go-dec") {
       navigate("decisions", el.dataset.key, false);
     } else if (act === "arch-mech") {
-      state.archMech = el.dataset.key; state.archCase = null; state.archStep = 0; state.focusEntity = null; state.itFocus = null;
+      state.archMech = el.dataset.key; state.archCase = null; state.archStep = 0; state.focusEntity = null; state.itFocus = null; state.ctxFocus = null;
       renderAll(true, false);
     } else if (act === "arch-case") {
       state.archCase = el.dataset.key || null; state.archStep = 0; state.focusEntity = null;
       renderAll(true, false);
+    } else if (act === "ctx-tab") {
+      state.ctxTab = el.dataset.key || "all";
+      renderAll(false, false);
+    } else if (act === "ctx-select") {
+      const kind = el.dataset.kind;
+      const key = el.dataset.key;
+      if (state.ctxFocus && state.ctxFocus.kind === kind && state.ctxFocus.key === key) state.ctxFocus = null;
+      else state.ctxFocus = { kind, key };
+      renderAll(false, false);
+    } else if (act === "ctx-clear") {
+      state.ctxFocus = null;
+      renderAll(false, false);
     } else if (act === "it-tab") {
       state.itTab = el.dataset.key || "all";
       renderAll(false, false);

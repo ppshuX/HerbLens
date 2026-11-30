@@ -1100,7 +1100,7 @@ input:focus-visible,
 /* ================= Region 3B: Architecture Layer Strip & Inquire Tree Skill View ================= */
 .arch-nav-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 18px;
 }
@@ -1292,6 +1292,8 @@ input:focus-visible,
   border-radius: 99px;
   background: var(--accent-soft);
   color: var(--accent-pine);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .it-detail-strip {
@@ -1816,6 +1818,9 @@ input:focus-visible,
   }
   .arch-nav-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .arch-nav-grid .arch-nav-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .qoc-panel {
     grid-template-columns: 1fr;
