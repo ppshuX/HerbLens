@@ -11,8 +11,15 @@ venv/
 # Django / Local runtime data
 backend/db.sqlite3
 backend/db.sqlite3-journal
+backend/db.sqlite3-wal
+backend/db.sqlite3-shm
 backend/media/
 *.log
+
+# Frontend build & dependencies
+node_modules/
+frontend/dist/
+*.tsbuildinfo
 
 # Environment & secrets
 .env
