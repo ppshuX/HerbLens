@@ -146,8 +146,15 @@ def chat_json(system: str, user: str, *, purpose: str) -> dict[str, Any]:
         with opener.open(request, timeout=float(cfg["timeout_seconds"])) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise LLMError(f"质量分析模型返回 HTTP {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        # Provider error bodies (bad key, unknown model, unsupported parameter) explain most failures.
+        try:
+            detail = exc.read().decode("utf-8", "replace").strip()[:300]
+        except OSError:
+            detail = ""
+        raise LLMError(f"质量分析模型返回 HTTP {exc.code}{'：' + detail if detail else ''}") from exc
+    except urllib.error.URLError as exc:
+        raise LLMError(f"质量分析模型调用失败：{exc.reason}") from exc
+    except (TimeoutError, OSError, json.JSONDecodeError) as exc:
         raise LLMError(f"质量分析模型调用失败：{type(exc).__name__}") from exc
     try:
         content = payload["choices"][0]["message"]["content"]

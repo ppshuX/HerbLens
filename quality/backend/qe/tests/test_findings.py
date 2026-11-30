@@ -68,7 +68,12 @@ class DiagnosisTests(FindingTestCase):
         self.assertEqual([e["knowledge_id"] for e in payload["involved_entries_current"]], [S1])
         self.assertEqual(payload["involved_entries_current"][0]["current_content"], "痞满七证正文")
         self.assertEqual(len(payload["knowledge_catalog"]), 4)
-        self.assertEqual([t["trace_id"] for t in payload["earlier_turns_same_consultation"]], ["tr-real-s3"])
+        self.assertEqual(
+            set(payload),
+            {"trace", "signals", "evidence_restoration", "knowledge_catalog", "involved_entries_current"},
+            "only the single turn, its signals, the catalog and involved entries are sent",
+        )
+        self.assertNotIn("tr-real-s3", json.dumps(payload))
         self.assertEqual(len(preview["payload_sha256"]), 64)
 
         _, synthetic = self.get_json("/quality-api/traces/tr-syn/diagnosis-preview/")

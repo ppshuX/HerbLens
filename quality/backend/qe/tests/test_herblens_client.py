@@ -30,6 +30,14 @@ class _StubHandler(BaseHTTPRequestHandler):
             return self._send(200, {"backend": "mvp_keyword"})
         if self.path.startswith("/api/internal/quality/knowledge/kn-missing"):
             return self._send(404, {"error": "knowledge_not_found"})
+        if self.path.startswith("/old-herblens/"):
+            page = b"<html><body>Page not found (404)</body></html>"
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+            return None
         return self._send(500, {"error": "boom"})
 
     def do_POST(self) -> None:
@@ -71,6 +79,11 @@ class HerbLensClientTests(SimpleTestCase):
         with self.assertRaises(HerbLensError) as ctx:
             client.knowledge("kn-other")
         self.assertEqual(ctx.exception.status, 500)
+
+    def test_server_without_quality_routes_is_explained(self) -> None:
+        client = HerbLensClient(self.url, TOKEN, 5)
+        with self.assertRaisesMessage(HerbLensUnavailable, "没有 Quality 内部接口"):
+            client._request("GET", "/old-herblens/api/internal/quality/meta/")
 
     def test_connection_refused_is_unavailable(self) -> None:
         probe = ThreadingHTTPServer(("127.0.0.1", 0), _StubHandler)

@@ -12,13 +12,15 @@ import os
 import re
 import secrets
 import tempfile
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from django.conf import settings
 from django.utils import timezone
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_SHARING_RETRIES = 6
 
 
 class NotFound(LookupError):
@@ -45,8 +47,20 @@ def local_dir(name: str) -> Path:
     return path
 
 
+def _retry_on_sharing_violation(action: Callable[[], Any]) -> Any:
+    """On Windows a file being read cannot be replaced (and vice versa) for a brief moment."""
+    for attempt in range(_SHARING_RETRIES):
+        try:
+            return action()
+        except PermissionError:
+            if attempt == _SHARING_RETRIES - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    return None
+
+
 def read_json(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(_retry_on_sharing_violation(lambda: path.read_text(encoding="utf-8")))
 
 
 def write_json(path: Path, data: Any) -> None:
@@ -57,7 +71,7 @@ def write_json(path: Path, data: Any) -> None:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
             fh.write("\n")
-        os.replace(tmp, path)
+        _retry_on_sharing_violation(lambda: os.replace(tmp, path))
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

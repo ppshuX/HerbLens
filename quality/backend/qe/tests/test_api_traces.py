@@ -55,6 +55,17 @@ class TraceApiTests(QualityTestCase):
         _, by_signal = self.get_json("/quality-api/traces/?signal=CITATION_DROPPED")
         self.assertEqual([t["trace_id"] for t in by_signal["traces"]], ["tr-stage3"])
 
+    def test_list_flags_and_filters_knowledge_changes(self) -> None:
+        fingerprints = {"kn-piman-s1-syndromes": sha("kn-piman-s1-syndromes", "edited")}
+        self.herblens = FakeHerbLens(meta=fake_meta(fingerprints))
+        _, body = self.get_json("/quality-api/traces/?signal=KNOWLEDGE_CHANGED")
+        self.assertTrue(body["knowledge_available"])
+        self.assertEqual({t["trace_id"] for t in body["traces"]}, {"tr-inquiry", "tr-stage3"})
+
+        self.herblens = FakeHerbLens(unavailable=True)
+        status, body = self.get_json("/quality-api/traces/")
+        self.assertEqual((status, body["total"], body["knowledge_available"]), (200, 2, False))
+
     def test_detail_restores_evidence_against_current_knowledge(self) -> None:
         fingerprints = {"kn-piman-s1-syndromes": sha("kn-piman-s1-syndromes", "edited")}
         self.herblens = FakeHerbLens(meta=fake_meta(fingerprints))

@@ -49,12 +49,19 @@ class HerbLensClient:
             try:
                 payload = json.loads(exc.read().decode("utf-8"))
             except (ValueError, OSError):
-                payload = {}
-            if exc.code == 404 and payload.get("error") == "not_found":
+                payload = None
+            if not isinstance(payload, dict):
+                payload = None
+            if exc.code == 404 and payload is not None and payload.get("error") == "not_found":
                 raise HerbLensUnavailable(
                     "HerbLens 内部接口未启用或令牌不匹配（需 HERBLENS_DEBUG=1 且两侧令牌一致）。"
                 ) from exc
-            raise HerbLensError(exc.code, payload) from exc
+            if exc.code == 404 and payload is None:
+                # A plain Django 404 page: the server on this port has no Quality routes at all.
+                raise HerbLensUnavailable(
+                    f"{self.base_url} 上的服务没有 Quality 内部接口，可能运行的是不含检索记录改动的 HerbLens 版本。"
+                ) from exc
+            raise HerbLensError(exc.code, payload or {}) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise HerbLensUnavailable(f"无法连接 HerbLens（{self.base_url}）：{exc}") from exc
 

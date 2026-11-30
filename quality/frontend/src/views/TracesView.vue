@@ -130,6 +130,9 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
       <div v-else-if="list && list.malformed_lines" class="panel__body">
         <div class="notice notice--amber">有 {{ list.malformed_lines }} 行记录无法解析，已跳过。</div>
       </div>
+      <div v-if="list && list.total && !list.knowledge_available" class="panel__body small muted">
+        未连接 HerbLens，列表中不含“当时的证据与当前知识库内容不一致”信号。
+      </div>
       <div v-if="list && !visible.length" class="empty">
         暂无检索记录。<br />
         <span class="small">记录目录：<code>{{ list.trace_dir }}</code><br />在 HerbLens 正式会话中使用知识工具后会自动生成。</span>

@@ -23,6 +23,16 @@ def _error(code: str, message: str, status: int) -> JsonResponse:
     return _json({"error": code, "message": message}, status=status)
 
 
+def _validation_message(exc: ValidationError) -> str:
+    """Field path and reason for each error, without pydantic's documentation links."""
+    parts = []
+    for err in exc.errors()[:5]:
+        loc = ".".join(str(p) for p in err.get("loc", ()))
+        msg = str(err.get("msg", "")).removeprefix("Value error, ")
+        parts.append(f"{loc}：{msg}" if loc else msg)
+    return "；".join(parts) or "请求内容不符合要求"
+
+
 def api(*methods: str) -> Callable:
     """Method check, JSON body parsing, and uniform error mapping.
 
@@ -58,7 +68,9 @@ def api(*methods: str) -> Callable:
                 return _error("herblens_unavailable", str(exc), 503)
             except HerbLensError as exc:
                 return _error("herblens_error", f"{exc}：{exc.payload}", 502)
-            except (ValidationError, ValueError) as exc:
+            except ValidationError as exc:
+                return _error("invalid_request", _validation_message(exc), 400)
+            except ValueError as exc:
                 return _error("invalid_request", str(exc), 400)
 
         return wrapper
@@ -104,7 +116,9 @@ def status_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
 @api("GET")
 def traces_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
     bundles, malformed = traces.load_bundles()
-    items = [traces.summarize(b) for b in bundles]
+    meta, meta_error = _try_meta() if bundles else (None, "")
+    current = traces.current_fingerprints(meta)
+    items = [traces.summarize(b, current) for b in bundles]
     finding_index = findings.by_trace()
     for item in items:
         item["finding_statuses"] = finding_index.get(item["trace_id"], [])
@@ -118,6 +132,8 @@ def traces_view(request: HttpRequest, body: dict[str, Any]) -> dict[str, Any]:
         "traces": items[:300],
         "total": len(items),
         "malformed_lines": malformed,
+        "knowledge_available": meta is not None,
+        "meta_error": meta_error,
         "trace_dir": str(settings.QUALITY_TRACE_DIR),
         "signal_definitions": {code: {"layer": d[0], "label": d[1]} for code, d in traces.SIGNAL_DEFINITIONS.items()},
     }

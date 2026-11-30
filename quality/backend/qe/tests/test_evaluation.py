@@ -1,6 +1,7 @@
 """Evidence judging, evaluation runs, baselines and run comparison."""
 
 import json
+import os
 from unittest import mock
 
 from django.test import override_settings
@@ -293,6 +294,48 @@ class RunApiTests(QualityTestCase):
         _, cmp = self.get_json(f"/quality-api/runs/compare/?base={base['run_id']}&target={third['run_id']}")
         self.assertEqual(cmp["counts"]["removed"], 3)
         self.assertTrue(any("评测集" in w for w in cmp["warnings"]))
+
+    def test_compare_requires_completed_runs(self) -> None:
+        _, base = self.start()
+        storage.save_object("runs", "run-broken", {"run_id": "run-broken", "status": "failed"})
+        status, body = self.get_json(f"/quality-api/runs/compare/?base={base['run_id']}&target=run-broken")
+        self.assertEqual((status, body["error"]), (409, "conflict"))
+
+    def test_validation_errors_are_readable(self) -> None:
+        status, body = self.start(label="x" * 100)
+        self.assertEqual(status, 400)
+        self.assertTrue(body["message"].startswith("label："), body["message"])
+        self.assertNotIn("errors.pydantic.dev", body["message"])
+
+    def test_windows_file_contention_neither_fails_nor_blocks_runs(self) -> None:
+        real_replace = os.replace
+        calls = {"n": 0}
+
+        def flaky_replace(src, dst):
+            calls["n"] += 1
+            if calls["n"] % 3 == 0:  # a reader holds the file now and then
+                raise PermissionError(5, "拒绝访问")
+            return real_replace(src, dst)
+
+        with mock.patch("qe.storage.os.replace", side_effect=flaky_replace), mock.patch("qe.storage.time.sleep"):
+            status, created = self.start()
+        self.assertEqual(status, 200)
+        self.assertEqual(storage.load_object("runs", created["run_id"])["status"], "completed")
+
+        run = {
+            "run_id": "run-x",
+            "results": [],
+            "progress": {"done": 0, "total": 0},
+            "environment": {},
+            "warnings": [],
+            "stale_server_allowed": False,
+        }
+        evaluation._active_runs.add("run-x")
+        self.addCleanup(evaluation._active_runs.discard, "run-x")
+        with mock.patch("qe.storage.save_object", side_effect=PermissionError(5, "拒绝访问")):
+            with self.assertRaises(PermissionError):
+                evaluation._execute(run, [], False)
+        self.assertNotIn("run-x", evaluation._active_runs, "the run slot must be released even if saving fails")
 
 
 class LlmClientTests(QualityTestCase):

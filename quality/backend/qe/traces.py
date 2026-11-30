@@ -214,7 +214,7 @@ def current_fingerprints(meta: dict[str, Any] | None) -> dict[str, str | None] |
     return {e["knowledge_id"]: e.get("content_sha256") for e in meta.get("knowledge", {}).get("entries", [])}
 
 
-def summarize(bundle: dict[str, Any]) -> dict[str, Any]:
+def summarize(bundle: dict[str, Any], current: dict[str, str | None] | None = None) -> dict[str, Any]:
     outcome = bundle.get("outcome") or {}
     tools = Counter(c.get("tool") for c in bundle["calls"])
     return {
@@ -230,7 +230,7 @@ def summarize(bundle: dict[str, Any]) -> dict[str, Any]:
         "has_outcome": bool(bundle.get("outcome")),
         "decision": outcome.get("decision"),
         "convergence_mode": outcome.get("convergence_mode"),
-        "signals": [s["code"] for s in compute_signals(bundle)],
+        "signals": [s["code"] for s in compute_signals(bundle, current)],
     }
 
 

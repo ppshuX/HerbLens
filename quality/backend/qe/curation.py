@@ -28,7 +28,10 @@ def _validation_errors(case: dict[str, Any]) -> list[str]:
     try:
         dataset.EvalCase.model_validate(case)
     except ValidationError as exc:
-        return [f"{'.'.join(str(p) for p in err['loc']) or '案例'}：{err['msg']}" for err in exc.errors()]
+        return [
+            f"{'.'.join(str(p) for p in err['loc']) or '案例'}：{str(err['msg']).removeprefix('Value error, ')}"
+            for err in exc.errors()
+        ]
     return []
 
 

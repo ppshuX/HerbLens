@@ -57,6 +57,8 @@ export interface TraceListResponse {
   traces: TraceSummary[];
   total: number;
   malformed_lines: number;
+  knowledge_available: boolean;
+  meta_error: string;
   trace_dir: string;
   signal_definitions: Record<string, SignalDefinition>;
 }

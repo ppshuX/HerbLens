@@ -456,9 +456,12 @@ def _execute(run: dict[str, Any], cases: list[dataset.EvalCase], use_ai: bool) -
         run["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         run["finished_at"] = storage.now_iso()
-        storage.save_object("runs", run_id, run)
-        with _runs_lock:
-            _active_runs.discard(run_id)
+        try:
+            storage.save_object("runs", run_id, run)
+        finally:
+            # Always release the slot, otherwise every later run is refused until a restart.
+            with _runs_lock:
+                _active_runs.discard(run_id)
 
 
 # --------------------------------------------------------------------------- comparison
@@ -466,6 +469,8 @@ def _execute(run: dict[str, Any], cases: list[dataset.EvalCase], use_ai: bool) -
 
 def compare(base_id: str, target_id: str) -> dict[str, Any]:
     base, target = load_run(base_id), load_run(target_id)
+    if base.get("status") != "completed" or target.get("status") != "completed":
+        raise Conflict("只能对比两次已完成的评测运行")
     base_results = {r["case_id"]: r for r in base.get("results", [])}
     target_results = {r["case_id"]: r for r in target.get("results", [])}
     order = list(target_results) + [cid for cid in base_results if cid not in target_results]

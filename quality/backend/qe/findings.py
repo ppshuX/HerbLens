@@ -169,28 +169,8 @@ def build_context(trace_id: str) -> dict[str, Any]:
             }
         )
 
-    all_bundles, _ = traces.load_bundles()
-    related = []
-    for summary in bundle.get("related_traces", []):
-        other = next((b for b in all_bundles if b["trace_id"] == summary["trace_id"]), None)
-        if other is None:
-            continue
-        related.append(
-            {
-                "trace_id": other["trace_id"],
-                "phases": other["phases"],
-                "calls": [
-                    {
-                        "phase": c.get("phase"),
-                        "tool": c.get("tool"),
-                        "hit_ids": [h["knowledge_id"] for h in c.get("hits", [])],
-                        "citations_added": c.get("citations_added", []),
-                    }
-                    for c in other["calls"]
-                ],
-            }
-        )
-
+    # Scope is the single turn: other turns of the same consultation are not sent. What stage 3
+    # inherited from earlier turns is still visible through citations_before in the outcome.
     outcome = bundle.get("outcome")
     payload = {
         "trace": {
@@ -203,7 +183,6 @@ def build_context(trace_id: str) -> dict[str, Any]:
             if outcome
             else None,
         },
-        "earlier_turns_same_consultation": related,
         "signals": traces.compute_signals(bundle, current),
         "evidence_restoration": traces.evidence_items(bundle, current),
         "knowledge_catalog": [
