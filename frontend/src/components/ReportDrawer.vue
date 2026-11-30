@@ -204,26 +204,17 @@ function downloadJson(): void {
         </section>
 
         <section class="report-section">
-          <h3>六、问诊小结</h3>
-          <ul class="report-list">
-            <li>
-              <strong>关键事实：</strong>
-              {{ activeReport.report.key_facts.join("；") || "暂无充分已核实事实" }}
-            </li>
-            <li>
-              <strong>待核实事项：</strong>
-              {{ activeReport.report.pending_items.join("；") || "无" }}
-            </li>
-            <li>
-              <strong>收束情况：</strong>{{ activeReport.report.convergence_mode }}
-            </li>
-          </ul>
-        </section>
+          <h3>六、问诊小结与核心结论</h3>
+          <div class="conclusion-highlight">
+            <div class="conclusion-highlight__meta">
+              <strong>核心倾向结论</strong>
+              <span class="pill">{{ activeReport.report.convergence_mode }}</span>
+            </div>
+            <p>{{ activeReport.report.syndrome_analysis.tendency_conclusion }}</p>
+          </div>
 
-        <section class="report-section">
-          <h3>七、中医辨证倾向分析</h3>
           <p class="report-subblock">
-            <strong>综合分析：</strong>{{ activeReport.report.syndrome_analysis.comprehensive_analysis }}
+            <strong>综合脉络：</strong>{{ activeReport.report.syndrome_analysis.comprehensive_analysis }}
           </p>
 
           <div
@@ -236,37 +227,28 @@ function downloadJson(): void {
               <span class="pill">{{ cand.tendency_level }}</span>
             </div>
             <p v-if="cand.supporting_evidence.length">
-              <span class="muted-label">支持依据：</span>{{ cand.supporting_evidence.join("；") }}
+              <span class="muted-label">支持线索：</span>{{ cand.supporting_evidence.join("；") }}
             </p>
             <p v-if="cand.counter_evidence.length">
-              <span class="muted-label">反向/待核证据：</span>{{ cand.counter_evidence.join("；") }}
+              <span class="muted-label">反向/待核：</span>{{ cand.counter_evidence.join("；") }}
             </p>
           </div>
 
-          <div class="report-subblock">
-            <strong>实际核验的专业依据：</strong>
-            <ul v-if="activeReport.report.syndrome_analysis.professional_references.length" class="report-list">
-              <li
-                v-for="(refItem, rIdx) in activeReport.report.syndrome_analysis.professional_references"
-                :key="rIdx"
-              >
-                {{ refItem }}
-              </li>
-            </ul>
-            <p v-else class="muted-text">本次问诊未实际查阅足够直接专业文献支撑。</p>
-          </div>
+          <p v-if="activeReport.report.key_facts.length" class="report-subblock">
+            <strong>已核实要点：</strong>{{ activeReport.report.key_facts.join("；") }}
+          </p>
 
-          <div class="report-subblock">
-            <strong>判断局限：</strong>
-            <ul class="report-list">
-              <li v-for="(lim, lIdx) in activeReport.report.syndrome_analysis.limitations" :key="lIdx">
-                {{ lim }}
-              </li>
-            </ul>
-          </div>
+          <p
+            v-if="activeReport.report.syndrome_analysis.professional_references.length"
+            class="report-subblock"
+          >
+            <strong>参考出处：</strong>
+            {{ activeReport.report.syndrome_analysis.professional_references.join("；") }}
+          </p>
 
-          <p class="report-subblock">
-            <strong>倾向性结论：</strong>{{ activeReport.report.syndrome_analysis.tendency_conclusion }}
+          <p v-if="activeReport.report.syndrome_analysis.limitations.length" class="report-subblock muted-text" style="font-size: 13px">
+            <strong>主要局限：</strong>
+            {{ activeReport.report.syndrome_analysis.limitations.slice(0, 3).join("；") }}
           </p>
         </section>
 

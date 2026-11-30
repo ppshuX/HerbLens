@@ -818,6 +818,22 @@ body,
   margin-top: 10px !important;
 }
 
+.conclusion-highlight {
+  background: var(--accent-herb-soft);
+  border: 1px solid #bdd5c9;
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+.conclusion-highlight__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
 .candidate-card {
   background: var(--bg-subtle);
   border: 1px solid var(--border-soft);

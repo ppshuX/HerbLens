@@ -709,8 +709,12 @@ onMounted(() => {
                 <div v-if="msg.reportSeq" class="inline-report-banner">
                   <div>
                     <strong>第 {{ msg.reportSeq }} 次中医问诊参考报告已生成</strong>
-                    <div class="muted-text" style="font-size: 12.5px">
-                      含四诊采集情况、证候倾向分析、已核验专业依据与判断局限
+                    <div class="muted-text" style="font-size: 13px; margin-top: 2px">
+                      {{
+                        activeConv.reports.find((r) => r.consultation_seq === msg.reportSeq)?.report
+                          .syndrome_analysis.tendency_conclusion ||
+                        "含四诊采集情况、核心辨证倾向与主要局限"
+                      }}
                     </div>
                   </div>
                   <button
