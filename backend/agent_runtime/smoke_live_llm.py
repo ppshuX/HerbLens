@@ -1,12 +1,13 @@
 """Optional live-LLM smoke test runner (reads HERBLENS_LLM_* env vars; never auto-run in CI).
 
-Runs three live end-to-end scenarios against real Django ASGI endpoints & real SQLite Knowledge DB:
+Runs three live end-to-end scenarios against real Django ASGI endpoints & real SQLite Knowledge DB
+using server-issued owner-scoped sessions:
   1. Case A (痞满湿热方向): Opening -> Dynamic Inquiry + Knowledge Tool -> Stage 3 Convergence -> Stage 4 Report
   2. Case B (痞满饮食内停方向): Different Turn 2 answer -> verifies genuine branching -> Stage 3 + Stage 4 Report
   3. Emergency Interrupt: verifies immediate safety interrupt and zero regular report
 
 Usage (set secrets only in your shell environment, never commit them):
-  HERBLENS_LLM_PROVIDER=openai_compatible
+  HERBLENS_LLM_PROVIDER=deepseek
   HERBLENS_LLM_BASE_URL=https://api.deepseek.com/v1
   HERBLENS_LLM_API_KEY=<your-key>
   HERBLENS_LLM_MODEL=deepseek-flash
@@ -48,6 +49,16 @@ def _parse_sse_bytes(raw: bytes) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
+async def _create_session(client) -> str:
+    resp = await client.post(
+        "/api/sessions/",
+        data=json.dumps({"skill_name": "inquire-tree"}),
+        content_type="application/json",
+    )
+    assert resp.status_code == 201, f"Failed to create session: {resp.status_code} {resp.content!r}"
+    return json.loads(resp.content.decode("utf-8"))["session_id"]
+
+
 async def _post_sse(client, payload: dict[str, Any]) -> tuple[int, list[tuple[str, dict[str, Any]]]]:
     resp = await client.post(
         "/api/chat/stream/",
@@ -70,7 +81,7 @@ async def _run_live_scenarios() -> dict[str, Any]:
     t0 = time.perf_counter()
 
     # ---------------------- Case A: Damp-Heat direction ----------------------
-    sid_a = "live-smoke-case-a"
+    sid_a = await _create_session(client)
     _, ev_a1 = await _post_sse(
         client,
         {"session_id": sid_a, "message": "我近两周饭后经常胃胀，想按规范做一次中医问诊。"},
@@ -110,7 +121,7 @@ async def _run_live_scenarios() -> dict[str, Any]:
         validated_rep_a = ConsultationReport.model_validate(report_a_events[0]["report"])
 
     # ---------------------- Case B: Food Stagnation branch ----------------------
-    sid_b = "live-smoke-case-b"
+    sid_b = await _create_session(client)
     _, ev_b1 = await _post_sse(
         client,
         {"session_id": sid_b, "message": "我这两天饭后胃胀明显，想做一次中医问诊。"},
@@ -146,7 +157,7 @@ async def _run_live_scenarios() -> dict[str, Any]:
         validated_rep_b = ConsultationReport.model_validate(report_b_events[0]["report"])
 
     # ---------------------- Case C: Emergency Interrupt ----------------------
-    sid_em = "live-smoke-emergency"
+    sid_em = await _create_session(client)
     _, ev_em = await _post_sse(
         client,
         {
@@ -224,7 +235,6 @@ def main() -> None:
         django.setup()
         if "testserver" not in settings.ALLOWED_HOSTS:
             settings.ALLOWED_HOSTS = [*settings.ALLOWED_HOSTS, "testserver"]
-        # Run smoke test on an isolated temporary SQLite DB so repo backend/db.sqlite3 stays untouched!
         settings.DATABASES["default"]["NAME"] = Path(tmpdir) / "smoke_live.sqlite3"
         try:
             call_command("migrate", verbosity=0)

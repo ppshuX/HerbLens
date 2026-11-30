@@ -4,6 +4,8 @@ Strict invariants:
 - Always goes through KnowledgeRetrievalService (never bypasses ORM/permission/tiered-index gates).
 - Uses sync_to_async so Django SQLite/ORM queries never block the ASGI event loop.
 - Distinguishes search hit from evidence sufficiency (a hit is NOT automatically sufficient proof).
+- Never transmits `authorized_local` document fulltext to remote LLM providers; remote models
+  may only receive bibliographic metadata/notes (and `public_domain` fulltext when requested).
 - Never leaks internal_score, BM25, backend_name, or candidate counts into user-facing outputs.
 """
 
@@ -165,25 +167,56 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
     ) -> str:
         """Inspect original Document metadata, edition, DOI/URL, verification & license status.
 
-        Local text is returned ONLY when KnowledgeRetrievalService confirms authorized_local or
-        public_domain rights.
+        Outbound fulltext policy:
+        - `public_domain`: local text may be returned when requested.
+        - `authorized_local`: local text may ONLY be returned when the active model runs locally
+          (`allow_authorized_local_fulltext=True`); remote model providers receive bibliographic
+          metadata/notes only.
+        - All other license statuses: metadata only.
         """
+        # Always inspect metadata first before deciding whether local fulltext may leave the host.
         doc = await sync_to_async(
             ctx.deps.retrieval_service.get_document,
             thread_sensitive=True,
-        )(document_id, load_local_text=load_local_text)
+        )(document_id, load_local_text=False)
+
+        if doc is None:
+            ctx.deps.tool_audit_log.append(
+                {
+                    "tool": "get_source_document",
+                    "document_id": document_id,
+                    "found": False,
+                    "load_local_text": load_local_text,
+                }
+            )
+            return f"DOCUMENT_NOT_FOUND: 未找到原始文献 {document_id!r}。"
+
+        local_text_blocked_for_remote = False
+        if load_local_text:
+            can_send_local_text = doc.license_status == "public_domain" or (
+                doc.license_status == "authorized_local"
+                and ctx.deps.allow_authorized_local_fulltext
+            )
+            if can_send_local_text:
+                doc_with_text = await sync_to_async(
+                    ctx.deps.retrieval_service.get_document,
+                    thread_sensitive=True,
+                )(document_id, load_local_text=True)
+                if doc_with_text is not None:
+                    doc = doc_with_text
+            elif doc.license_status == "authorized_local":
+                local_text_blocked_for_remote = True
 
         ctx.deps.tool_audit_log.append(
             {
                 "tool": "get_source_document",
                 "document_id": document_id,
-                "found": doc is not None,
+                "found": True,
                 "load_local_text": load_local_text,
+                "local_text_returned": bool(doc.local_text),
+                "blocked_for_remote_model": local_text_blocked_for_remote,
             }
         )
-
-        if doc is None:
-            return f"DOCUMENT_NOT_FOUND: 未找到原始文献 {document_id!r}。"
 
         if doc.verification_status == "verified":
             ctx.deps.record_citation(
@@ -204,6 +237,11 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
         ]
         if doc.local_text:
             lines.append(f"\n[已授权本地原文]\n{doc.local_text}")
+        elif local_text_blocked_for_remote:
+            lines.append(
+                "[策略限制：该文献仅具本地保存授权（authorized_local），当前使用远端模型供应商，"
+                "禁止向外部模型传输本地原文全文；仅返回已获准使用的书目与出处定位信息。]"
+            )
         elif load_local_text:
             lines.append("[本地原文不可用：未保存本地文件或使用权限不允许直接读取本地全文]")
         return "\n".join(lines)

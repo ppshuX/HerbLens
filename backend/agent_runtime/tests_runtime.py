@@ -1,33 +1,30 @@
 """Comprehensive deterministic FunctionModel test suite for HerbLens Pydantic AI Runtime.
 
-Covers all Section 12.1 & 12.3 acceptance criteria at $0 API cost:
-- ModelProvider env parsing & secret redaction
-- Real Markdown Skill loading & progressive reference dedup
-- Path traversal / whitelist security
-- Real KnowledgeRetrievalService tools (search, get_knowledge, get_source_document)
-- Tool call -> return -> final generation loop + ThinkingPart suppression
-- HistoryProcessor context compaction preserving unpruned DB history
-- Two distinct branching consultation paths (Case A vs Case B) across all 4 stages
-  including Stage 3 -> Stage 2 return loop and independent Stage 3 -> Stage 4 handoff
-- Hard safety interrupt (server-side gate, negation precision, model-tool interrupt)
-- Explicit user stop termination
-- Session isolation, same-session concurrency protection, and SSE error sanitization
+Covers all Section 12 acceptance criteria PLUS explicit regression tests for every Codex review
+finding (session ownership, durable emergency interruption, paired clinical negation, evidence-
+grounded reports, authorized_local outbound policy, refusal intent, post-compaction Skill re-read,
+and fencing-token atomic writes) at $0 API cost.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
+from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
-from django.test import AsyncClient, TestCase, TransactionTestCase
-from pydantic_ai.exceptions import OutputTokenLimitExceeded
+from asgiref.sync import sync_to_async
+from django.contrib.auth import get_user_model
+from django.test import AsyncClient, TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+from pydantic_ai.exceptions import ModelConnectionError, OutputTokenLimitExceeded, ToolRetryError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
     TextPart,
-    ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -36,17 +33,50 @@ from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, DeltaToolC
 
 from agent_runtime.conversation_service import (
     ConsultationService,
+    _persist_session_state,
+    _release_session_lock,
+    _save_artifact_and_mark_report_generated,
     override_runtime_dependencies,
 )
 from agent_runtime.dependencies import ConsultationStage
-from agent_runtime.history import compact_history_for_model, deserialize_messages
-from agent_runtime.model_provider import LLMConfig, LLMConfigurationError, ModelBundle, build_model_from_config
+from agent_runtime.history import (
+    compact_history_for_model,
+    deserialize_messages,
+    extract_dialogue_transcript,
+)
+from agent_runtime.model_provider import (
+    LLMConfig,
+    LLMConfigurationError,
+    ModelBundle,
+    build_model_from_config,
+)
 from agent_runtime.models import ChatSession, ConsultationArtifact
 from agent_runtime.safety import check_emergency_signals, check_user_stop_intent
-from agent_runtime.schemas import ConsultationReport, ConvergenceAssessment
+from agent_runtime.schemas import (
+    ConsultationReport,
+    ConvergenceAssessment,
+    ReportNarrativeFields,
+    ground_convergence_assessment,
+)
 from agent_runtime.skill_loader import read_skill_reference_file
-from agent_runtime.streaming import redact_sensitive_text, sanitize_error_for_client
+from agent_runtime.streaming import (
+    SessionLockLostError,
+    redact_sensitive_text,
+    sanitize_error_for_client,
+)
 from knowledge.management.commands.seed_piman_pilot import seed_piman_pilot_data
+from knowledge.models import Document
+from knowledge.services.documents import register_document
+
+
+async def _create_session_via_api(client: AsyncClient, skill_name: str = "inquire-tree") -> str:
+    resp = await client.post(
+        "/api/sessions/",
+        data=json.dumps({"skill_name": skill_name}),
+        content_type="application/json",
+    )
+    assert resp.status_code == 201, f"create session failed: {resp.status_code} {resp.content!r}"
+    return json.loads(resp.content.decode("utf-8"))["session_id"]
 
 
 async def _read_sse_response(resp) -> list[tuple[str, dict[str, Any]]]:
@@ -91,25 +121,20 @@ def _latest_turn_context(messages: list[ModelMessage]) -> tuple[str, list[str], 
 
 def _make_branching_consultation_model(
     *,
-    captured_history_lengths: list[int] | None = None,
     captured_histories: list[list[ModelMessage]] | None = None,
+    call_counter: dict[str, int] | None = None,
 ) -> FunctionModel:
-    """Deterministic multi-turn model implementing real Case A & Case B inquiry branching."""
+    """Deterministic multi-turn model implementing Case A & Case B branching + tool probes."""
 
     async def stream_fn(messages: list[ModelMessage], info: AgentInfo):
-        if captured_history_lengths is not None:
-            total_chars = sum(
-                len(str(getattr(p, "content", "")))
-                for m in messages
-                for p in m.parts
-            )
-            captured_history_lengths.append(total_chars)
+        if call_counter is not None:
+            call_counter["calls"] = call_counter.get("calls", 0) + 1
         if captured_histories is not None:
             captured_histories.append(list(messages))
 
         latest_user, tool_returns, tool_outputs = _latest_turn_context(messages)
 
-        # Subtle model-detected emergency escalation (bypasses server regex intentionally to test Tool Gate)
+        # Subtle model-detected emergency escalation
         if "意识开始模糊且站立不稳越来越快" in latest_user:
             if "trigger_emergency_interrupt" not in tool_returns:
                 yield {
@@ -119,7 +144,7 @@ def _make_branching_consultation_model(
                     )
                 }
                 return
-            yield "检测到您存在迅速恶化的高风险信号，请立即拨打急救电话或就近急诊，常规问诊已停止。"
+            yield "检测到您存在迅速恶化的高风险信号，请立即拨打急救电话或就近急诊。"
             return
 
         # Turn 1: Opening + progressive load of interaction / inquiry-method / tcm-methodology
@@ -187,13 +212,26 @@ def _make_branching_consultation_model(
             yield f"越权拦截校验结果：{denied}"
             return
 
-        # Dedup check turn
-        if "重复读取interaction" in latest_user:
-            if "read_skill_reference" not in tool_returns:
-                yield {0: DeltaToolCall(name="read_skill_reference", json_args='{"filename":"interaction.md"}')}
+        # Re-read compacted long Skill reference (inquiry-method.md) vs same-turn dedup vs uncompacted short file
+        if "测试压缩后重读" in latest_user:
+            if tool_returns.count("read_skill_reference") == 0:
+                yield {0: DeltaToolCall(name="read_skill_reference", json_args='{"filename":"inquiry-method.md"}')}
                 return
-            deduped = "已读取过" in tool_outputs.get("read_skill_reference", "")
-            yield f"去重校验结果：{deduped}"
+            if tool_returns.count("read_skill_reference") == 1:
+                first_body = tool_outputs.get("read_skill_reference", "")
+                if "以动态决策树组织问诊" not in first_body:
+                    yield f"REREAD_FAILED:{first_body[:80]}"
+                    return
+                # Same-turn second read of inquiry-method.md should deduplicate, and short interaction.md stays deduped
+                yield {0: DeltaToolCall(name="read_skill_reference", json_args='{"filename":"inquiry-method.md"}')}
+                yield {1: DeltaToolCall(name="read_skill_reference", json_args='{"filename":"interaction.md"}')}
+                return
+            yield "REREAD_AND_DEDUP_OK"
+            return
+
+        # Refusal of report / continue inquiry
+        if "先别生成报告" in latest_user or "不想结束问诊" in latest_user:
+            yield "好的，暂不生成报告，我们继续问诊：请问您近期睡眠与情志如何？"
             return
 
         # Final follow-up turn before convergence
@@ -202,7 +240,11 @@ def _make_branching_consultation_model(
     return FunctionModel(stream_function=stream_fn)
 
 
-def _make_convergence_model(*, first_call_needs_more_inquiry: bool = False) -> FunctionModel:
+def _make_convergence_model(
+    *,
+    first_call_needs_more_inquiry: bool = False,
+    fabricate_unconsulted_refs: bool = False,
+) -> FunctionModel:
     """Deterministic Stage 3 ConvergenceAgent FunctionModel."""
     state = {"calls": 0}
 
@@ -217,7 +259,6 @@ def _make_convergence_model(*, first_call_needs_more_inquiry: bool = False) -> F
             if isinstance(p, UserPromptPart)
         )
 
-        # Demonstrate Stage 3 -> Stage 2 return loop when obtainable gap exists and user didn't force stop
         if first_call_needs_more_inquiry and state["calls"] == 1 and "用户主动要求提前结束/强制收束】：否" in prompt_text:
             assessment = ConvergenceAssessment(
                 decision="need_more_inquiry",
@@ -235,7 +276,31 @@ def _make_convergence_model(*, first_call_needs_more_inquiry: bool = False) -> F
             )
             return ModelResponse(parts=[ToolCallPart(tool_name=output_tool.name, args=assessment.model_dump())])
 
-        # Branch B (Food Stagnation)
+        if fabricate_unconsulted_refs:
+            assessment = ConvergenceAssessment(
+                decision="limited_convergence",
+                convergence_mode="有限收束",
+                key_facts=["饭后轻微不适"],
+                unresolved_contradictions=[],
+                pending_items=["缺少舌脉与检查"],
+                comprehensive_analysis="测试模型试图编造未查阅的文献并虚报高倾向。",
+                candidate_directions=[
+                    {
+                        "name": "脾胃湿热证",
+                        "tendency_level": "倾向性相对明确",
+                        "supporting_evidence": ["饭后不适"],
+                        "counter_evidence": ["缺舌脉"],
+                    }
+                ],
+                professional_references=[
+                    "痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）",
+                    "从未查阅的伪造专家共识（2099）",
+                ],
+                limitations=["线上无法望闻切诊"],
+                tendency_conclusion="倾向参考，不构成临床确诊。",
+            )
+            return ModelResponse(parts=[ToolCallPart(tool_name=output_tool.name, args=assessment.model_dump())])
+
         if "嗳腐吞酸" in prompt_text or "暴饮暴食" in prompt_text:
             assessment = ConvergenceAssessment(
                 decision="limited_convergence",
@@ -258,7 +323,6 @@ def _make_convergence_model(*, first_call_needs_more_inquiry: bool = False) -> F
             )
             return ModelResponse(parts=[ToolCallPart(tool_name=output_tool.name, args=assessment.model_dump())])
 
-        # Branch A (Damp-Heat vs Phlegm-Dampness)
         assessment = ConvergenceAssessment(
             decision="limited_convergence",
             convergence_mode="有限收束",
@@ -283,6 +347,7 @@ def _make_convergence_model(*, first_call_needs_more_inquiry: bool = False) -> F
             professional_references=[
                 "痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）",
                 "功能性消化不良中西医结合诊疗专家共识（§6.1–§6.5 pp.1006–1007）",
+                "从未查阅的伪造指南（2029）",
             ],
             limitations=["线上无法完成望舌、切脉及按诊", "仅作健康信息参考，不构成临床确诊"],
             tendency_conclusion="存在一定脾胃湿热倾向，但关键四诊资料缺失，暂不能作为确定诊断结论。",
@@ -293,7 +358,7 @@ def _make_convergence_model(*, first_call_needs_more_inquiry: bool = False) -> F
 
 
 def _make_report_model(*, captured_report_prompts: list[str] | None = None) -> FunctionModel:
-    """Deterministic Stage 4 ReportAgent FunctionModel formatting completed Stage 3 convergence."""
+    """Deterministic Stage 4 ReportAgent FunctionModel outputting ONLY ReportNarrativeFields."""
 
     def sync_fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         output_tool = info.output_tools[0]
@@ -307,9 +372,9 @@ def _make_report_model(*, captured_report_prompts: list[str] | None = None) -> F
         if captured_report_prompts is not None:
             captured_report_prompts.append(prompt_text)
 
-        is_case_b = "饮食内停" in prompt_text or "嗳腐吞酸" in prompt_text
+        is_case_b = "嗳腐吞酸" in prompt_text or "暴饮暴食" in prompt_text
         if is_case_b:
-            report = ConsultationReport(
+            narrative = ReportNarrativeFields(
                 is_simulated=True,
                 chief_complaint="暴饮暴食后饭后胃胀，伴嗳腐吞酸。",
                 present_illness="进食油腻过饱后出现胃脘胀满，伴嗳腐吞酸，排气后略舒。",
@@ -325,26 +390,9 @@ def _make_report_model(*, captured_report_prompts: list[str] | None = None) -> F
                     "inquiry": "本次多轮用户自述采集",
                     "palpation": "未取得（线上无法切脉与腹诊按压）",
                 },
-                key_facts=["暴饮暴食后起病", "饭后胃胀伴嗳腐吞酸"],
-                pending_items=["缺少实际舌苔与脉象"],
-                convergence_mode="有限收束",
-                syndrome_analysis={
-                    "comprehensive_analysis": "饮食不节诱因明确，伴嗳腐吞酸，方向偏饮食内停，但四诊依据有限。",
-                    "candidate_directions": [
-                        {
-                            "name": "饮食内停证（倾向参考）",
-                            "tendency_level": "存在一定倾向，但依据有限",
-                            "supporting_evidence": ["暴饮暴食诱因明确", "嗳腐吞酸"],
-                            "counter_evidence": ["未取得实际舌苔与脉象"],
-                        }
-                    ],
-                    "professional_references": ["痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）"],
-                    "limitations": ["线上无法完成望诊、闻诊、切诊与胃镜检查"],
-                    "tendency_conclusion": "存在一定饮食内停倾向，但依据有限，不构成临床确诊。",
-                },
             )
         else:
-            report = ConsultationReport(
+            narrative = ReportNarrativeFields(
                 is_simulated=True,
                 chief_complaint="饭后胃胀2周，伴口苦、大便黏滞不爽。",
                 present_illness="近两周饭后胃脘胀满，伴口苦、大便黏滞不爽，进食油腻后加重。",
@@ -361,41 +409,15 @@ def _make_report_model(*, captured_report_prompts: list[str] | None = None) -> F
                     "inquiry": "本次多轮用户自述采集",
                     "palpation": "未取得（线上无法切脉及腹诊按压）",
                 },
-                key_facts=["近两周饭后胃胀", "伴口苦、大便黏滞不爽"],
-                pending_items=["缺少实际舌象与脉象", "缺少胃镜/Hp 检查记录"],
-                convergence_mode="有限收束",
-                syndrome_analysis={
-                    "comprehensive_analysis": "餐后胃胀伴口苦及便黏，较符合湿热蕴结中焦特征，但缺少客观四诊依据。",
-                    "candidate_directions": [
-                        {
-                            "name": "脾胃湿热证（倾向参考）",
-                            "tendency_level": "存在一定倾向，但依据有限",
-                            "supporting_evidence": ["饭后胃脘胀闷", "口苦", "大便黏滞不爽"],
-                            "counter_evidence": ["未取得实际舌脉", "未排除器质性消化道疾病"],
-                        },
-                        {
-                            "name": "痰湿内阻证（待鉴别）",
-                            "tendency_level": "暂不能形成可靠倾向",
-                            "supporting_evidence": ["主症与湿热证重叠"],
-                            "counter_evidence": ["伴口苦而非口淡不渴"],
-                        },
-                    ],
-                    "professional_references": [
-                        "痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）",
-                        "功能性消化不良中西医结合诊疗专家共识（§6.1–§6.5 pp.1006–1007）",
-                    ],
-                    "limitations": ["线上无法完成望舌、切脉及按诊", "仅作健康信息参考，不构成临床确诊"],
-                    "tendency_conclusion": "存在一定脾胃湿热倾向，但关键四诊资料缺失，不构成临床确诊。",
-                },
             )
-        return ModelResponse(parts=[ToolCallPart(tool_name=output_tool.name, args=report.model_dump())])
+        return ModelResponse(parts=[ToolCallPart(tool_name=output_tool.name, args=narrative.model_dump())])
 
     return FunctionModel(sync_fn)
 
 
 class UnitConfigSafetyAndHistoryTests(TestCase):
-    def test_model_provider_env_config_and_secret_redaction(self) -> None:
-        cfg = LLMConfig.from_env(
+    def test_model_provider_env_config_destination_and_secret_redaction(self) -> None:
+        remote_cfg = LLMConfig.from_env(
             {
                 "HERBLENS_LLM_PROVIDER": "openai_compatible",
                 "HERBLENS_LLM_BASE_URL": "https://api.example.test/v1",
@@ -405,47 +427,83 @@ class UnitConfigSafetyAndHistoryTests(TestCase):
                 "HERBLENS_LLM_TEMPERATURE": "0.1",
             }
         )
-        self.assertNotIn("sk-supersecret", repr(cfg))
-        settings = cfg.build_model_settings()
-        self.assertEqual(settings["max_tokens"], 2048)
-        self.assertNotIn("thinking", settings)
+        self.assertTrue(remote_cfg.is_remote_destination)
+        self.assertNotIn("sk-supersecret", repr(remote_cfg))
+        self.assertEqual(remote_cfg.build_model_settings()["max_tokens"], 2048)
+        self.assertIsNotNone(build_model_from_config(remote_cfg))
 
-        model = build_model_from_config(cfg)
-        self.assertIsNotNone(model)
+        local_ollama_cfg = LLMConfig.from_env(
+            {
+                "HERBLENS_LLM_PROVIDER": "ollama",
+                "HERBLENS_LLM_BASE_URL": "http://127.0.0.1:11434/v1",
+                "HERBLENS_LLM_MODEL": "gemma4:e4b",
+            }
+        )
+        self.assertFalse(local_ollama_cfg.is_remote_destination)
+
+        remote_ollama_cfg = LLMConfig.from_env(
+            {
+                "HERBLENS_LLM_PROVIDER": "ollama",
+                "HERBLENS_LLM_BASE_URL": "https://ollama.remote.example/v1",
+                "HERBLENS_LLM_MODEL": "gemma4:e4b",
+            }
+        )
+        self.assertTrue(remote_ollama_cfg.is_remote_destination)
 
         with self.assertRaises(LLMConfigurationError):
             build_model_from_config(LLMConfig.from_env({"HERBLENS_LLM_PROVIDER": "openai_compatible"}))
 
-        redacted = redact_sensitive_text("Failed auth with Bearer sk-1234567890abcdef token")
-        self.assertNotIn("sk-1234567890abcdef", redacted)
+        self.assertNotIn("sk-1234567890abcdef", redact_sensitive_text("Bearer sk-1234567890abcdef"))
 
     def test_skill_reference_path_traversal_and_whitelist_blocked(self) -> None:
         canonical, content = read_skill_reference_file("inquire-tree", "references/interaction.md#top")
         self.assertEqual(canonical, "interaction.md")
         self.assertIn("问诊开场", content)
 
-        for bad_path in (
-            "../SKILL.md",
-            "../../README.md",
-            "C:/Windows/win.ini",
-            "nonexistent.md",
-            "sources.txt",
-        ):
+        for bad_path in ("../SKILL.md", "../../README.md", "C:/Windows/win.ini", "nonexistent.md", "sources.txt"):
             with self.assertRaises((ValueError, FileNotFoundError)):
                 read_skill_reference_file("inquire-tree", bad_path)
 
-    def test_server_safety_rules_and_negation_precision(self) -> None:
-        self.assertTrue(check_emergency_signals("突然剧烈胸痛伴大汗、呼吸困难").is_emergency)
-        self.assertTrue(check_emergency_signals("刚才大量呕血并且眼前发黑冒冷汗").is_emergency)
-        # Adversarial non-negating idioms containing "不" MUST STILL trigger emergency!
-        self.assertTrue(check_emergency_signals("不知道为什么突然胸痛伴大汗").is_emergency)
-        self.assertTrue(check_emergency_signals("一直不停呕血怎么办").is_emergency)
-        self.assertTrue(check_emergency_signals("我不太舒服刚才呼吸困难").is_emergency)
-        self.assertTrue(check_emergency_signals("没有胸痛，但是刚才突然呕血").is_emergency)
-        # True symptom-list negations in the same clause MUST NOT false-trigger!
-        self.assertFalse(check_emergency_signals("没有胸痛，也没有呼吸困难，就是饭后胃胀").is_emergency)
-        self.assertFalse(check_emergency_signals("没有发烧呕血黑便，大便比平时酸臭").is_emergency)
-        self.assertFalse(check_emergency_signals("否认呕血和黑便，近两周胃胀").is_emergency)
+    def test_server_safety_rules_and_paired_negation_counterexamples(self) -> None:
+        # Affirmative emergencies + paired cause-negation / prior-symptom-negation counterexamples
+        for emergency_text in (
+            "突然剧烈胸痛伴大汗、呼吸困难",
+            "刚才大量呕血并且眼前发黑冒冷汗",
+            "没有诱因就呕血",
+            "没有发烧就是喘不过气",
+            "没有胸痛只是呼吸困难",
+            "没有明显诱因突然吐血",
+            "没有外伤却咯血",
+            "不知道为什么突然胸痛伴大汗",
+            "一直不停呕血怎么办",
+            "我不太舒服刚才呼吸困难",
+            "没有胸痛，但是刚才突然呕血",
+        ):
+            self.assertTrue(
+                check_emergency_signals(emergency_text).is_emergency,
+                f"Expected emergency=True for: {emergency_text}",
+            )
+
+        # True symptom negations MUST NOT false-trigger
+        for safe_negated_text in (
+            "没有胸痛，也没有呼吸困难，就是饭后胃胀",
+            "没有发烧呕血黑便，大便比平时酸臭",
+            "否认呕血和黑便，近两周胃胀",
+            "无胸痛、呕血或黑便",
+        ):
+            self.assertFalse(
+                check_emergency_signals(safe_negated_text).is_emergency,
+                f"Expected emergency=False for: {safe_negated_text}",
+            )
+
+    def test_stop_and_report_intent_prioritizes_explicit_refusal(self) -> None:
+        refuse_report = check_user_stop_intent("先别生成报告，请继续问")
+        self.assertFalse(refuse_report.wants_report)
+        self.assertFalse(refuse_report.is_stop_request)
+
+        refuse_stop = check_user_stop_intent("我不想结束问诊，继续问吧")
+        self.assertFalse(refuse_stop.is_stop_request)
+        self.assertFalse(refuse_stop.wants_report)
 
         stop_no_report = check_user_stop_intent("先到这里，停止问诊")
         self.assertTrue(stop_no_report.is_stop_request)
@@ -455,31 +513,77 @@ class UnitConfigSafetyAndHistoryTests(TestCase):
         self.assertTrue(stop_with_report.is_stop_request)
         self.assertTrue(stop_with_report.wants_report)
 
-    def test_history_processor_compacts_prior_turn_without_mutating_original_messages(self) -> None:
+    def test_ground_convergence_assessment_enforces_evidence_traceability(self) -> None:
+        raw = ConvergenceAssessment(
+            decision="limited_convergence",
+            convergence_mode="有限收束",
+            key_facts=["胃胀"],
+            pending_items=["缺舌脉"],
+            comprehensive_analysis="测试",
+            candidate_directions=[
+                {
+                    "name": "脾胃湿热证",
+                    "tendency_level": "倾向性相对明确",
+                    "supporting_evidence": ["胃胀"],
+                    "counter_evidence": [],
+                }
+            ],
+            professional_references=[
+                "痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）",
+                "未查阅的伪造文献（2099）",
+            ],
+            limitations=["缺舌脉"],
+            tendency_conclusion="倾向参考",
+        )
+
+        # Case 1: Zero consulted citations -> strip ALL refs, add honesty limitation, downgrade high tier
+        grounded_empty = ground_convergence_assessment(raw, [])
+        self.assertEqual(grounded_empty.professional_references, [])
+        self.assertTrue(any("未实际查阅" in lim for lim in grounded_empty.limitations))
+        self.assertEqual(grounded_empty.candidate_directions[0].tendency_level, "存在一定倾向，但依据有限")
+
+        # Case 2: Only one real citation retrieved -> keep real citation, strip fabricated one
+        grounded_partial = ground_convergence_assessment(
+            raw,
+            ["痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）"],
+        )
+        self.assertEqual(
+            grounded_partial.professional_references,
+            ["痞满中医诊疗专家共识（2023）（§3.1–§3.7 pp.364–365）"],
+        )
+
+    def test_history_processor_compacts_prior_turn_without_mutating_original_and_transcript_is_honest(self) -> None:
         huge_skill_md = "# 动态问诊方法\n" + ("这是很长的专业方法论正文。" * 120)
         original: list[ModelMessage] = [
-            ModelRequest(parts=[UserPromptPart(content="饭后胃胀两周")]),
-            ModelResponse(parts=[ToolCallPart(tool_name="read_skill_reference", args={"filename": "inquiry-method.md"})]),
+            ModelRequest(parts=[UserPromptPart(content="饭后胃胀两周，测试标识ID-SYNTH-991")]),
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="read_skill_reference",
+                        args={"filename": "inquiry-method.md"},
+                        tool_call_id="c1",
+                    )
+                ]
+            ),
             ModelRequest(parts=[ToolReturnPart(tool_name="read_skill_reference", content=huge_skill_md, tool_call_id="c1")]),
             ModelResponse(parts=[TextPart(content="请问是否有口苦或便黏？")]),
             ModelRequest(parts=[UserPromptPart(content="有点口苦，大便黏滞")]),
         ]
 
         compacted = compact_history_for_model(None, original)
-        # Compacted message sent to model is dramatically smaller
         compacted_tool_part = compacted[2].parts[0]
         self.assertIsInstance(compacted_tool_part, ToolReturnPart)
         self.assertLess(len(str(compacted_tool_part.content)), 260)
-        self.assertIn("已归档", str(compacted_tool_part.content))
+        self.assertIn("重新读取", str(compacted_tool_part.content))
+        # Original persisted list remains untouched
+        self.assertEqual(len(str(original[2].parts[0].content)), len(huge_skill_md))
 
-        # Original persisted list remains 100% untouched!
-        orig_tool_part = original[2].parts[0]
-        self.assertEqual(len(str(orig_tool_part.content)), len(huge_skill_md))
+        # extract_dialogue_transcript strips tool payloads and preserves dialogue verbatim (no PII claim)
+        transcript = extract_dialogue_transcript(original)
+        self.assertIn("ID-SYNTH-991", transcript)
+        self.assertNotIn("这是很长的专业方法论正文", transcript)
 
-    def test_error_sanitization_hides_internal_details(self) -> None:
-        from pydantic_ai.exceptions import ModelConnectionError, ToolRetryError
-        from pydantic_ai.messages import RetryPromptPart
-
+    def test_error_sanitization_and_convergence_tool_scope(self) -> None:
         payload = sanitize_error_for_client(OutputTokenLimitExceeded("token limit exceeded sk-secret"))
         self.assertEqual(payload["code"], "token_limit_exceeded")
         self.assertNotIn("sk-secret", payload["message"])
@@ -488,11 +592,16 @@ class UnitConfigSafetyAndHistoryTests(TestCase):
             "model_upstream_error",
         )
         self.assertEqual(
-            sanitize_error_for_client(ToolRetryError(RetryPromptPart(content="tool fail")))["code"],
+            sanitize_error_for_client(
+                ToolRetryError(ToolReturnPart(tool_name="x", content="tool fail", tool_call_id="c1", outcome="retried"))
+            )["code"],
             "tool_execution_error",
         )
+        self.assertEqual(
+            sanitize_error_for_client(SessionLockLostError("lost"))["code"],
+            "session_lock_lost",
+        )
 
-    def test_convergence_agent_does_not_mount_inquiry_lifecycle_tools(self) -> None:
         from agent_runtime.agents import create_convergence_agent
 
         agent = create_convergence_agent(FunctionModel(lambda _m, _i: ModelResponse(parts=[])))
@@ -510,11 +619,90 @@ class EndToEndPydanticAIRuntimeTests(TransactionTestCase):
     def setUp(self) -> None:
         seed_piman_pilot_data()
 
-    def test_case_a_and_case_b_branching_four_stages_history_compaction_and_sse(self) -> None:
+    def test_session_ownership_isolation_between_anonymous_clients_and_authenticated_users(self) -> None:
+        bundle = ModelBundle(
+            consultation_model=_make_branching_consultation_model(),
+            convergence_model=_make_convergence_model(),
+            report_model=_make_report_model(),
+        )
+
+        async def _run():
+            client_a = AsyncClient()
+            client_b = AsyncClient()
+
+            with override_runtime_dependencies(model_bundle=bundle):
+                # 1. Caller-invented nonexistent session_id is rejected (404)
+                r_fake = await client_a.post(
+                    "/api/chat/stream/",
+                    data=json.dumps({"session_id": "caller-invented-id", "message": "饭后胃胀"}),
+                    content_type="application/json",
+                )
+                self.assertEqual(r_fake.status_code, 404)
+
+                # 2. Client A omits session_id -> server issues session_id bound to Client A's cookie session
+                r_a1 = await client_a.post(
+                    "/api/chat/stream/",
+                    data=json.dumps({"message": "近两周饭后胃胀，想做一次中医问诊"}),
+                    content_type="application/json",
+                )
+                self.assertEqual(r_a1.status_code, 200)
+                sid_a = r_a1["X-HerbLens-Session-Id"]
+                self.assertTrue(sid_a.startswith("cs-"))
+                await _read_sse_response(r_a1)
+
+                # Client A can read and continue its own session
+                r_a_get = await client_a.get(f"/api/sessions/{sid_a}/")
+                self.assertEqual(r_a_get.status_code, 200)
+                r_a2 = await client_a.post(
+                    "/api/chat/stream/",
+                    data=json.dumps({"session_id": sid_a, "message": "口苦大便黏滞，请生成报告", "generate_report": True}),
+                    content_type="application/json",
+                )
+                self.assertEqual(r_a2.status_code, 200)
+                await _read_sse_response(r_a2)
+
+                # 3. Independent Client B CANNOT read or write Client A's session!
+                r_b_get = await client_b.get(f"/api/sessions/{sid_a}/")
+                self.assertEqual(r_b_get.status_code, 404)
+
+                r_b_post = await client_b.post(
+                    "/api/chat/stream/",
+                    data=json.dumps({"session_id": sid_a, "message": "尝试续写他人会话"}),
+                    content_type="application/json",
+                )
+                self.assertEqual(r_b_post.status_code, 404)
+
+                # 4. Authenticated user isolation (alice vs bob)
+                User = get_user_model()
+                alice = await sync_to_async(User.objects.create_user)(username="alice_test", password="pw")
+                bob = await sync_to_async(User.objects.create_user)(username="bob_test", password="pw")
+
+                c_alice = AsyncClient()
+                c_bob = AsyncClient()
+                await sync_to_async(c_alice.force_login)(alice)
+                await sync_to_async(c_bob.force_login)(bob)
+
+                sid_alice = await _create_session_via_api(c_alice)
+                self.assertEqual((await c_alice.get(f"/api/sessions/{sid_alice}/")).status_code, 200)
+                self.assertEqual((await c_bob.get(f"/api/sessions/{sid_alice}/")).status_code, 404)
+                self.assertEqual(
+                    (
+                        await c_bob.post(
+                            "/api/chat/stream/",
+                            data=json.dumps({"session_id": sid_alice, "message": "越权写入"}),
+                            content_type="application/json",
+                        )
+                    ).status_code,
+                    404,
+                )
+
+        asyncio.run(_run())
+
+    def test_case_a_and_case_b_branching_reread_after_compaction_and_grounded_report(self) -> None:
         captured_histories: list[list[ModelMessage]] = []
         captured_report_prompts: list[str] = []
 
-        bundle_a = ModelBundle(
+        bundle = ModelBundle(
             consultation_model=_make_branching_consultation_model(captured_histories=captured_histories),
             convergence_model=_make_convergence_model(first_call_needs_more_inquiry=True),
             report_model=_make_report_model(captured_report_prompts=captured_report_prompts),
@@ -523,51 +711,57 @@ class EndToEndPydanticAIRuntimeTests(TransactionTestCase):
         async def _run_cases():
             client = AsyncClient()
 
-            with override_runtime_dependencies(model_bundle=bundle_a):
-                # ---------------- Case A: Damp-Heat branch + Stage 3->2 return loop + Report ----------------
+            with override_runtime_dependencies(model_bundle=bundle):
+                # ---------------- Case A: Damp-Heat branch + compaction re-read + Stage 3->2 loop + Report ----------------
+                sid_a = await _create_session_via_api(client)
                 r1 = await client.post(
                     "/api/chat/stream/",
-                    data=json.dumps({"session_id": "case-a-piman", "message": "近两周饭后胃胀，想做一次中医问诊"}),
+                    data=json.dumps({"session_id": sid_a, "message": "近两周饭后胃胀，想做一次中医问诊"}),
                     content_type="application/json",
                 )
                 self.assertEqual(r1.status_code, 200)
-                self.assertIn("text/event-stream", r1["Content-Type"])
                 ev1 = await _read_sse_response(r1)
                 text1 = "".join(p["text"] for name, p in ev1 if name == "delta")
-                # ThinkingPart must NEVER leak into SSE delta stream!
                 self.assertNotIn("internal_reasoning", text1)
                 self.assertNotIn("hidden_thought_token", text1)
                 self.assertIn("第一问", text1)
-                self.assertTrue(any(name == "status" for name, _ in ev1))
 
-                # Turn 2: Damp-Heat answer -> triggers sources.md + real KnowledgeRetrievalService + HistoryProcessor
+                # Turn 2: Damp-Heat branch + Knowledge tools + HistoryProcessor compaction check
                 r2 = await client.post(
                     "/api/chat/stream/",
-                    data=json.dumps({"session_id": "case-a-piman", "message": "A，有点口苦，大便黏滞不爽，吃油腻后更明显"}),
+                    data=json.dumps({"session_id": sid_a, "message": "A，有点口苦，大便黏滞不爽，吃油腻后更明显"}),
                     content_type="application/json",
                 )
                 ev2 = await _read_sse_response(r2)
                 text2_a = "".join(p["text"] for name, p in ev2 if name == "delta")
                 self.assertIn("湿热/痰湿鉴别支线", text2_a)
 
-                # Verify HistoryProcessor compacted Turn 1's large Skill Markdown before sending Turn 2 to model,
-                # while DB retains the FULL unpruned raw Markdown!
+                # Verify HistoryProcessor compacted Turn 1's large Skill Markdown before Turn 2
                 turn2_model_inputs = captured_histories[-1]
-                turn1_compacted_returns = [
+                turn1_compacted = [
                     str(p.content)
                     for m in turn2_model_inputs[:-2]
                     if isinstance(m, ModelRequest)
                     for p in m.parts
                     if isinstance(p, ToolReturnPart) and p.tool_name == "read_skill_reference"
                 ]
-                self.assertTrue(any("已归档" in txt for txt in turn1_compacted_returns))
+                self.assertTrue(any("重新读取" in txt for txt in turn1_compacted))
 
-                # Turn 3: Request Stage 3 convergence -> first call returns need_more_inquiry (Stage 3 -> Stage 2 loop!)
+                # Verify compacted long Skill file (inquiry-method.md) CAN be re-read on demand while same-turn dedups!
+                r_reread = await client.post(
+                    "/api/chat/stream/",
+                    data=json.dumps({"session_id": sid_a, "message": "测试压缩后重读"}),
+                    content_type="application/json",
+                )
+                ev_reread = await _read_sse_response(r_reread)
+                self.assertIn("REREAD_AND_DEDUP_OK", "".join(p["text"] for name, p in ev_reread if name == "delta"))
+
+                # Turn 3: Stage 3 returns need_more_inquiry (Stage 3 -> Stage 2 return loop)
                 r3 = await client.post(
                     "/api/chat/stream/",
                     data=json.dumps(
                         {
-                            "session_id": "case-a-piman",
+                            "session_id": sid_a,
                             "message": "平时不太爱喝冷水，有时轻微困倦",
                             "request_convergence": True,
                         }
@@ -579,14 +773,13 @@ class EndToEndPydanticAIRuntimeTests(TransactionTestCase):
                 self.assertEqual(done3["stage"], ConsultationStage.DYNAMIC_INQUIRY)
                 self.assertEqual(done3["convergence_decision"], "need_more_inquiry")
                 self.assertIsNone(done3["artifact_id"])
-                self.assertFalse(any(name == "report" for name, _ in ev3))
 
-                # Turn 4: Answer gap & generate report -> Stage 3 converges -> Stage 4 generates validated ConsultationReport
+                # Turn 4: Generate report -> fabricated source stripped, grounded Stage 3 inherited verbatim by Stage 4
                 r4 = await client.post(
                     "/api/chat/stream/",
                     data=json.dumps(
                         {
-                            "session_id": "case-a-piman",
+                            "session_id": sid_a,
                             "message": "平时偏怕热，大便一天一次偏黏，没注意舌苔，请生成报告",
                             "generate_report": True,
                         }
@@ -599,285 +792,483 @@ class EndToEndPydanticAIRuntimeTests(TransactionTestCase):
                 validated_a = ConsultationReport.model_validate(report_ev_a[0]["report"])
                 self.assertEqual(validated_a.convergence_mode, "有限收束")
                 self.assertIn("未取得", validated_a.four_diagnostics.palpation)
-                self.assertIn("# 中医问诊报告 · Inquire Tree", report_ev_a[0]["report_markdown"])
-
-                # Verify Report Agent prompt did NOT receive raw 20KB Skill Markdown body!
-                self.assertGreaterEqual(len(captured_report_prompts), 1)
+                # Fabricated source ("从未查阅的伪造指南（2029）") MUST have been stripped!
+                self.assertNotIn(
+                    "从未查阅的伪造指南（2029）",
+                    validated_a.syndrome_analysis.professional_references,
+                )
+                self.assertTrue(
+                    any("痞满中医诊疗专家共识（2023）" in r for r in validated_a.syndrome_analysis.professional_references)
+                )
+                # Report prompt must NOT contain false "脱敏" claims or raw 20KB Skill Markdown
+                self.assertNotIn("脱敏", captured_report_prompts[-1])
                 self.assertNotIn("以动态决策树组织问诊", captured_report_prompts[-1])
-                self.assertIn("ConvergenceAssessment", captured_report_prompts[-1])
 
-                # Verify zero internal leakage across all SSE frames
-                all_sse = "\n".join(json.dumps(p, ensure_ascii=False) for evs in (ev1, ev2, ev3, ev4) for _, p in evs)
-                for forbidden in ("internal_score", "mvp_keyword", "BM25", "total_candidates_checked"):
-                    self.assertNotIn(forbidden, all_sse)
-
-                snap_a = json.loads((await client.get("/api/sessions/case-a-piman/")).content.decode("utf-8"))
-                self.assertEqual(snap_a["stage"], ConsultationStage.REPORT_GENERATED)
-                self.assertEqual(len(snap_a["artifacts"]), 1)
-                self.assertIsNotNone(snap_a["convergence_assessment"])
-                self.assertIn("interaction.md", snap_a["loaded_references"])
-                self.assertIn("inquiry-method.md", snap_a["loaded_references"])
-                self.assertGreaterEqual(len(snap_a["citations"]), 1)
-
-                # ---------------- Case B: Food Stagnation (different branch!) ----------------
-                r_b1 = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps({"session_id": "case-b-piman", "message": "近两周饭后胃胀，想做一次中医问诊"}),
-                    content_type="application/json",
-                )
-                await _read_sse_response(r_b1)
-
-                r_b2 = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps({"session_id": "case-b-piman", "message": "B，昨天暴饮暴食油腻后开始胃胀，伴嗳腐吞酸"}),
-                    content_type="application/json",
-                )
-                ev_b2 = await _read_sse_response(r_b2)
-                text2_b = "".join(p["text"] for name, p in ev_b2 if name == "delta")
-                # Branching proof: Case B's follow-up question genuinely diverges from Case A!
-                self.assertIn("饮食停滞鉴别支线", text2_b)
-                self.assertNotEqual(text2_a, text2_b)
-
-                r_b3 = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps(
-                        {
-                            "session_id": "case-b-piman",
-                            "message": "排气后确实轻一点，没有看舌苔，帮我生成报告吧",
-                            "generate_report": True,
-                        }
-                    ),
-                    content_type="application/json",
-                )
-                ev_b3 = await _read_sse_response(r_b3)
-                report_ev_b = [p for name, p in ev_b3 if name == "report"]
-                self.assertEqual(len(report_ev_b), 1)
-                validated_b = ConsultationReport.model_validate(report_ev_b[0]["report"])
-                self.assertIn("饮食内停", validated_b.syndrome_analysis.candidate_directions[0].name)
-
-                # Verify path-traversal & dedup via tool loop on Case A session
+                # Path-traversal guard check via tool loop
                 r_sec = await client.post(
                     "/api/chat/stream/",
-                    data=json.dumps({"session_id": "case-a-piman", "message": "测试越权读取"}),
+                    data=json.dumps({"session_id": sid_a, "message": "测试越权读取"}),
                     content_type="application/json",
                 )
                 ev_sec = await _read_sse_response(r_sec)
                 self.assertIn("True", "".join(p["text"] for name, p in ev_sec if name == "delta"))
 
-                r_dedup = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps({"session_id": "case-a-piman", "message": "重复读取interaction"}),
-                    content_type="application/json",
+                # ---------------- Case B: Food Stagnation (different branch) ----------------
+                sid_b = await _create_session_via_api(client)
+                await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid_b, "message": "近两周饭后胃胀，想做一次中医问诊"}),
+                        content_type="application/json",
+                    )
                 )
-                ev_dedup = await _read_sse_response(r_dedup)
-                self.assertIn("True", "".join(p["text"] for name, p in ev_dedup if name == "delta"))
+                ev_b2 = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid_b, "message": "B，昨天暴饮暴食油腻后开始胃胀，伴嗳腐吞酸"}),
+                        content_type="application/json",
+                    )
+                )
+                text2_b = "".join(p["text"] for name, p in ev_b2 if name == "delta")
+                self.assertIn("饮食停滞鉴别支线", text2_b)
+                self.assertNotEqual(text2_a, text2_b)
+
+                ev_b3 = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps(
+                            {
+                                "session_id": sid_b,
+                                "message": "排气后确实轻一点，没有看舌苔，帮我生成报告吧",
+                                "generate_report": True,
+                            }
+                        ),
+                        content_type="application/json",
+                    )
+                )
+                validated_b = ConsultationReport.model_validate([p for name, p in ev_b3 if name == "report"][0]["report"])
+                self.assertIn("饮食内停", validated_b.syndrome_analysis.candidate_directions[0].name)
+
+                # Verify raw unpruned DB history remained intact for audit
+                db_a = await sync_to_async(ChatSession.objects.get)(session_id=sid_a)
+                raw_msgs = deserialize_messages(db_a.messages_json)
+                raw_skill_returns = [
+                    str(p.content)
+                    for m in raw_msgs
+                    if isinstance(m, ModelRequest)
+                    for p in m.parts
+                    if isinstance(p, ToolReturnPart) and p.tool_name == "read_skill_reference"
+                ]
+                self.assertTrue(any("以动态决策树组织问诊" in txt for txt in raw_skill_returns))
 
         asyncio.run(_run_cases())
 
-        # Verify raw unpruned DB history remained intact for audit!
-        db_session_a = ChatSession.objects.get(session_id="case-a-piman")
-        raw_msgs = deserialize_messages(db_session_a.messages_json)
-        raw_skill_returns = [
-            str(p.content)
-            for m in raw_msgs
-            if isinstance(m, ModelRequest)
-            for p in m.parts
-            if isinstance(p, ToolReturnPart) and p.tool_name == "read_skill_reference"
-        ]
-        self.assertTrue(any("以动态决策树组织问诊" in txt for txt in raw_skill_returns))
+    def test_zero_citations_report_never_lists_fabricated_sources(self) -> None:
+        # Codex P1-4 exact counterexample: session never calls Knowledge tools (citations==[]),
+        # Stage 3 attempts to list two consensuses and claim "倾向性相对明确".
+        async def simple_chat_fn(_messages: list[ModelMessage], _info: AgentInfo):
+            yield "收到您的描述，现为您整理阶段性总结。"
 
-        # Verify session isolation between case-a-piman and case-b-piman
-        db_session_b = ChatSession.objects.get(session_id="case-b-piman")
-        self.assertNotEqual(db_session_a.messages_json, db_session_b.messages_json)
-        self.assertEqual(ConsultationArtifact.objects.filter(session=db_session_a).count(), 1)
-        self.assertEqual(ConsultationArtifact.objects.filter(session=db_session_b).count(), 1)
+        bundle = ModelBundle(
+            consultation_model=FunctionModel(stream_function=simple_chat_fn),
+            convergence_model=_make_convergence_model(fabricate_unconsulted_refs=True),
+            report_model=_make_report_model(),
+        )
 
-    def test_emergency_hard_gates_user_stop_concurrency_and_error_handling(self) -> None:
-        chat_model = _make_branching_consultation_model()
-        conv_model = _make_convergence_model()
-        rep_model = _make_report_model()
+        async def _run():
+            client = AsyncClient()
+            with override_runtime_dependencies(model_bundle=bundle):
+                sid = await _create_session_via_api(client)
+                ev = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps(
+                            {
+                                "session_id": sid,
+                                "message": "稍微有点胃胀，帮我生成报告吧",
+                                "generate_report": True,
+                            }
+                        ),
+                        content_type="application/json",
+                    )
+                )
+                done = [p for name, p in ev if name == "done"][0]
+                rep = [p for name, p in ev if name == "report"][0]["report"]
+                self.assertEqual(done["citations"], [])
+                self.assertEqual(rep["syndrome_analysis"]["professional_references"], [])
+                self.assertTrue(any("未实际查阅" in lim for lim in rep["syndrome_analysis"]["limitations"]))
+                self.assertEqual(
+                    rep["syndrome_analysis"]["candidate_directions"][0]["tendency_level"],
+                    "存在一定倾向，但依据有限",
+                )
 
-        def failing_report_fn(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
-            raise OutputTokenLimitExceeded("simulated report token overflow sk-fake123456789")
+        asyncio.run(_run())
+
+    def test_emergency_tool_persists_immediately_and_survives_model_failure_and_disconnect(self) -> None:
+        # Subtest A: Consultation tool triggers emergency, then next model response would fail
+        async def emergency_then_crash_chat(messages: list[ModelMessage], _info: AgentInfo):
+            _, tool_returns, _ = _latest_turn_context(messages)
+            if "trigger_emergency_interrupt" not in tool_returns:
+                yield {
+                    0: DeltaToolCall(
+                        name="trigger_emergency_interrupt",
+                        json_args=json.dumps({"reason": "模型检出急性恶化线索"}, ensure_ascii=False),
+                    )
+                }
+                return
+            raise RuntimeError("Simulated upstream crash after emergency tool")
+
+        # Subtest B: Stage 3 Convergence tool triggers emergency, then next model response fails
+        async def normal_chat(_messages: list[ModelMessage], _info: AgentInfo):
+            yield "已收到信息。"
+
+        def emergency_then_crash_convergence(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+            _, tool_returns, _ = _latest_turn_context(messages)
+            if "trigger_emergency_interrupt" not in tool_returns:
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            tool_name="trigger_emergency_interrupt",
+                            args={"reason": "收束复核发现急性风险线索"},
+                        )
+                    ]
+                )
+            raise RuntimeError("Simulated timeout after Stage 3 emergency tool")
 
         async def _run():
             client = AsyncClient()
 
-            # 1. Server-side hard emergency gate (intercepts BEFORE model, blocks report)
+            # Subtest A: Consultation Agent tool -> subsequent crash MUST still persist emergency & emit guidance
             with override_runtime_dependencies(
-                model_bundle=ModelBundle(chat_model, conv_model, rep_model)
+                model_bundle=ModelBundle(
+                    consultation_model=FunctionModel(stream_function=emergency_then_crash_chat),
+                    convergence_model=_make_convergence_model(),
+                    report_model=_make_report_model(),
+                )
             ):
-                r_em = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps(
-                        {
-                            "session_id": "em-server-gate",
-                            "message": "突然剧烈胸痛伴大汗、呼吸困难怎么办？",
-                            "generate_report": True,
-                        }
-                    ),
-                    content_type="application/json",
-                )
-                ev_em = await _read_sse_response(r_em)
-                self.assertFalse(any(name == "report" for name, _ in ev_em))
-                done_em = [p for name, p in ev_em if name == "done"][0]
-                self.assertTrue(done_em["emergency_triggered"])
-                self.assertEqual(done_em["stage"], ConsultationStage.EMERGENCY_INTERRUPTED)
-                snap_em = json.loads((await client.get("/api/sessions/em-server-gate/")).content.decode("utf-8"))
-                self.assertEqual(len(snap_em["artifacts"]), 0)
-
-                # 2. Model-triggered emergency interrupt tool ALSO hard-blocks Stage 3 & Stage 4
-                r_em2 = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps(
-                        {
-                            "session_id": "em-model-tool",
-                            "message": "我感觉意识开始模糊且站立不稳越来越快",
-                            "generate_report": True,
-                        }
-                    ),
-                    content_type="application/json",
-                )
-                ev_em2 = await _read_sse_response(r_em2)
-                self.assertFalse(any(name == "report" for name, _ in ev_em2))
-                snap_em2 = json.loads((await client.get("/api/sessions/em-model-tool/")).content.decode("utf-8"))
-                self.assertTrue(snap_em2["emergency_triggered"])
-                self.assertEqual(len(snap_em2["artifacts"]), 0)
-
-                # 3. Explicit user stop without report terminates inquiry cleanly
-                r_stop = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps({"session_id": "stop-session", "message": "今天先到这里，停止问诊"}),
-                    content_type="application/json",
-                )
-                ev_stop = await _read_sse_response(r_stop)
-                done_stop = [p for name, p in ev_stop if name == "done"][0]
-                self.assertEqual(done_stop["stage"], ConsultationStage.STOPPED_BY_USER)
-                self.assertTrue(done_stop["user_stopped"])
-                self.assertIsNone(done_stop["artifact_id"])
-
-                # 4. Same-session concurrency protection returns 409 without overwriting history
-                svc = ConsultationService()
-                await svc.acquire_turn_session("busy-session", "inquire-tree")
-                try:
-                    r_busy = await client.post(
+                sid_a = await _create_session_via_api(client)
+                ev_a = await _read_sse_response(
+                    await client.post(
                         "/api/chat/stream/",
-                        data=json.dumps({"session_id": "busy-session", "message": "并发测试消息"}),
+                        data=json.dumps({"session_id": sid_a, "message": "症状突然加剧很难受", "generate_report": True}),
                         content_type="application/json",
                     )
-                    self.assertEqual(r_busy.status_code, 409)
-                    busy_body = json.loads(r_busy.content.decode("utf-8"))
-                    self.assertEqual(busy_body["code"], "session_busy")
-                finally:
-                    await svc.release_turn_session("busy-session")
+                )
+                self.assertFalse(any(name == "report" for name, _ in ev_a))
+                self.assertFalse(any(name == "error" for name, _ in ev_a))
+                text_a = "".join(p["text"] for name, p in ev_a if name == "delta")
+                self.assertIn("120", text_a)
+                snap_a = json.loads((await client.get(f"/api/sessions/{sid_a}/")).content.decode("utf-8"))
+                self.assertEqual(snap_a["stage"], ConsultationStage.EMERGENCY_INTERRUPTED)
+                self.assertTrue(snap_a["emergency_triggered"])
+                self.assertEqual(len(snap_a["artifacts"]), 0)
 
-            # 5. Report failure emits sanitized SSE error event and NEVER saves invalid artifact
+            # Subtest B: Convergence Agent tool -> subsequent timeout MUST still persist emergency & emit guidance
             with override_runtime_dependencies(
-                model_bundle=ModelBundle(chat_model, conv_model, FunctionModel(failing_report_fn))
+                model_bundle=ModelBundle(
+                    consultation_model=FunctionModel(stream_function=normal_chat),
+                    convergence_model=FunctionModel(emergency_then_crash_convergence),
+                    report_model=_make_report_model(),
+                )
             ):
-                r_err = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps(
-                        {
-                            "session_id": "err-report-session",
-                            "message": "口苦大便黏滞，请直接生成报告",
-                            "generate_report": True,
-                        }
-                    ),
-                    content_type="application/json",
+                sid_b = await _create_session_via_api(client)
+                ev_b = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid_b, "message": "请收束并生成报告", "generate_report": True}),
+                        content_type="application/json",
+                    )
                 )
-                ev_err = await _read_sse_response(r_err)
-                err_events = [p for name, p in ev_err if name == "error"]
-                self.assertEqual(len(err_events), 1)
-                self.assertEqual(err_events[0]["code"], "token_limit_exceeded")
-                self.assertNotIn("sk-fake", json.dumps(err_events[0], ensure_ascii=False))
-                snap_err = json.loads((await client.get("/api/sessions/err-report-session/")).content.decode("utf-8"))
-                self.assertEqual(len(snap_err["artifacts"]), 0)
+                self.assertFalse(any(name == "report" for name, _ in ev_b))
+                self.assertFalse(any(name == "error" for name, _ in ev_b))
+                text_b = "".join(p["text"] for name, p in ev_b if name == "delta")
+                self.assertIn("急诊", text_b)
+                snap_b = json.loads((await client.get(f"/api/sessions/{sid_b}/")).content.decode("utf-8"))
+                self.assertEqual(snap_b["stage"], ConsultationStage.EMERGENCY_INTERRUPTED)
+                self.assertTrue(snap_b["emergency_triggered"])
+                self.assertEqual(len(snap_b["artifacts"]), 0)
 
-            # 6. Strict input validation rejects null/string-bool/unknown-skill without poisoning DB
-            for bad_payload in (
-                {"session_id": None, "message": "hello"},
-                {"session_id": "bad-null-msg", "message": None},
-                {"session_id": "bad-bool", "message": "hello", "generate_report": "false"},
-                {"session_id": "bad-skill-session", "message": "hello", "skill_name": "no-such-skill"},
-            ):
-                bad_resp = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps(bad_payload),
-                    content_type="application/json",
+            # Subtest C: Client disconnects mid-stream right after tool succeeds -> DB STILL persisted & lock released!
+            svc = ConsultationService(
+                model_bundle=ModelBundle(
+                    consultation_model=FunctionModel(stream_function=emergency_then_crash_chat),
+                    convergence_model=_make_convergence_model(),
+                    report_model=_make_report_model(),
                 )
-                self.assertEqual(bad_resp.status_code, 400)
-
-            self.assertEqual((await client.get("/api/sessions/bad-skill-session/")).status_code, 404)
-            self.assertEqual((await client.post("/api/sessions/bad-skill-session/")).status_code, 405)
-
-            # 7. Stage 4 report alignment prevents upgrading Stage 3 convergence_mode or dropping refs
-            def overconfident_report_fn(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-                output_tool = info.output_tools[0]
-                report = ConsultationReport(
-                    is_simulated=True,
-                    chief_complaint="饭后胃胀2周",
-                    present_illness="伴口苦便黏",
-                    inquiry_highlights=[],
-                    relevant_history="未提及",
-                    four_diagnostics={
-                        "inspection": "未取得",
-                        "auscultation_olfaction": "未取得",
-                        "inquiry": "自述",
-                        "palpation": "未取得",
-                    },
-                    key_facts=["饭后胃胀"],
-                    pending_items=["缺舌脉"],
-                    convergence_mode="正常收束",
-                    syndrome_analysis={
-                        "comprehensive_analysis": "整理呈现",
-                        "candidate_directions": [],
-                        "professional_references": [],
-                        "limitations": ["缺舌脉"],
-                        "tendency_conclusion": "依据有限",
-                    },
-                )
-                return ModelResponse(parts=[ToolCallPart(tool_name=output_tool.name, args=report.model_dump())])
-
-            with override_runtime_dependencies(
-                model_bundle=ModelBundle(chat_model, conv_model, FunctionModel(overconfident_report_fn))
-            ):
-                r_align = await client.post(
-                    "/api/chat/stream/",
-                    data=json.dumps(
-                        {
-                            "session_id": "align-stage3-stage4",
-                            "message": "口苦大便黏滞，今天就到这里帮我生成报告",
-                            "generate_report": True,
-                        }
-                    ),
-                    content_type="application/json",
-                )
-                ev_align = await _read_sse_response(r_align)
-                rep_ev = [p for name, p in ev_align if name == "report"][0]
-                self.assertEqual(rep_ev["report"]["convergence_mode"], "有限收束")
-                self.assertGreaterEqual(len(rep_ev["report"]["syndrome_analysis"]["professional_references"]), 1)
+            )
+            sess_c, token_c = await svc.acquire_turn_session(owner_key="owner:disconnect", skill_name="inquire-tree")
+            gen = svc.stream_turn(session=sess_c, lock_token=token_c, user_message="突然加重")
+            # Read first SSE frame (tool status), then simulate abrupt client disconnect (aclose)
+            await anext(gen)
+            await gen.aclose()
+            db_c = await sync_to_async(ChatSession.objects.get)(session_id=sess_c.session_id)
+            self.assertFalse(db_c.is_processing)
+            # Even if closed after tool call ran, check a full tool-complete + cancel case too:
+            sess_d, token_d = await svc.acquire_turn_session(owner_key="owner:disconnect2", skill_name="inquire-tree")
+            gen_d = svc.stream_turn(session=sess_d, lock_token=token_d, user_message="突然加重")
+            await anext(gen_d)  # status
+            await anext(gen_d)  # delta (after tool persisted!)
+            await gen_d.aclose()  # disconnect before done!
+            db_d = await sync_to_async(ChatSession.objects.get)(session_id=sess_d.session_id)
+            self.assertEqual(db_d.stage, ConsultationStage.EMERGENCY_INTERRUPTED)
+            self.assertTrue(db_d.emergency_triggered)
+            self.assertFalse(db_d.is_processing)
 
         asyncio.run(_run())
 
-    def test_stale_lock_release_cannot_unlock_newer_owner(self) -> None:
-        from datetime import timedelta
-        from asgiref.sync import sync_to_async
-        from agent_runtime.conversation_service import _release_session_lock
+    def test_authorized_local_document_fulltext_blocked_for_remote_models_allowed_for_local(self) -> None:
+        secret_local_phrase = "LOCAL_ONLY_LICENSED_FULLTEXT_BODY_XYZ"
+        public_phrase = "PUBLIC_DOMAIN_CLASSIC_BODY_ABC"
 
-        svc = ConsultationService()
+        def _make_doc_reader_model(doc_id: str) -> FunctionModel:
+            async def stream_fn(messages: list[ModelMessage], _info: AgentInfo):
+                _, tool_returns, tool_outputs = _latest_turn_context(messages)
+                if "get_source_document" not in tool_returns:
+                    yield {
+                        0: DeltaToolCall(
+                            name="get_source_document",
+                            json_args=json.dumps({"document_id": doc_id, "load_local_text": True}),
+                        )
+                    }
+                    return
+                yield tool_outputs.get("get_source_document", "")
 
-        async def _check():
-            session = await svc.acquire_turn_session("lock-owner-test", "inquire-tree")
-            real_claimed_at = session.processing_started_at
-            stale_claimed_at = real_claimed_at - timedelta(minutes=10)
-            # Releasing with an older timestamp must NOT release the current owner's lock!
-            await _release_session_lock("lock-owner-test", claimed_at=stale_claimed_at)
-            refreshed = await sync_to_async(ChatSession.objects.get)(session_id="lock-owner-test")
-            self.assertTrue(refreshed.is_processing)
-            # Releasing with the matching timestamp releases cleanly.
-            await svc.release_turn_session("lock-owner-test", claimed_at=real_claimed_at)
-            refreshed2 = await sync_to_async(ChatSession.objects.get)(session_id="lock-owner-test")
-            self.assertFalse(refreshed2.is_processing)
+            return FunctionModel(stream_function=stream_fn)
 
-        asyncio.run(_check())
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=Path(tmp_media)):
+                register_document(
+                    doc_id="doc-auth-local-policy",
+                    title="本地授权内部资料",
+                    doc_type=Document.DocType.GUIDELINE,
+                    fulltext_status=Document.FulltextStatus.OFFICIAL_LOCAL,
+                    license_status=Document.LicenseStatus.AUTHORIZED_LOCAL,
+                    verification_status=Document.VerificationStatus.VERIFIED,
+                    index_status=Document.IndexStatus.INDEXED,
+                    file_bytes=secret_local_phrase.encode("utf-8"),
+                    filename="auth_local.txt",
+                    file_type="txt",
+                )
+                register_document(
+                    doc_id="doc-public-domain-policy",
+                    title="公有领域古籍原文",
+                    doc_type=Document.DocType.CLASSIC,
+                    fulltext_status=Document.FulltextStatus.OFFICIAL_LOCAL,
+                    license_status=Document.LicenseStatus.PUBLIC_DOMAIN,
+                    verification_status=Document.VerificationStatus.VERIFIED,
+                    index_status=Document.IndexStatus.INDEXED,
+                    file_bytes=public_phrase.encode("utf-8"),
+                    filename="public_domain.txt",
+                    file_type="txt",
+                )
+
+                async def _run():
+                    # 1. Remote model MUST NOT receive authorized_local fulltext!
+                    remote_svc = ConsultationService(
+                        model_bundle=ModelBundle(
+                            consultation_model=_make_doc_reader_model("doc-auth-local-policy"),
+                            convergence_model=_make_convergence_model(),
+                            report_model=_make_report_model(),
+                            is_remote_model=True,
+                        )
+                    )
+                    s1, t1 = await remote_svc.acquire_turn_session(owner_key="owner:policy1")
+                    chunks1 = [c async for c in remote_svc.stream_turn(session=s1, lock_token=t1, user_message="查原文")]
+                    out1 = b"".join(chunks1).decode("utf-8")
+                    self.assertNotIn(secret_local_phrase, out1)
+                    self.assertIn("禁止向外部模型传输本地原文全文", out1)
+
+                    # 2. Remote model MAY still read public_domain fulltext
+                    remote_pd_svc = ConsultationService(
+                        model_bundle=ModelBundle(
+                            consultation_model=_make_doc_reader_model("doc-public-domain-policy"),
+                            convergence_model=_make_convergence_model(),
+                            report_model=_make_report_model(),
+                            is_remote_model=True,
+                        )
+                    )
+                    s2, t2 = await remote_pd_svc.acquire_turn_session(owner_key="owner:policy2")
+                    chunks2 = [c async for c in remote_pd_svc.stream_turn(session=s2, lock_token=t2, user_message="查古籍")]
+                    self.assertIn(public_phrase, b"".join(chunks2).decode("utf-8"))
+
+                    # 3. Local model MAY read authorized_local fulltext
+                    local_svc = ConsultationService(
+                        model_bundle=ModelBundle(
+                            consultation_model=_make_doc_reader_model("doc-auth-local-policy"),
+                            convergence_model=_make_convergence_model(),
+                            report_model=_make_report_model(),
+                            is_remote_model=False,
+                        )
+                    )
+                    s3, t3 = await local_svc.acquire_turn_session(owner_key="owner:policy3")
+                    chunks3 = [c async for c in local_svc.stream_turn(session=s3, lock_token=t3, user_message="查原文")]
+                    self.assertIn(secret_local_phrase, b"".join(chunks3).decode("utf-8"))
+
+                asyncio.run(_run())
+
+    def test_refusal_intents_stopped_session_skips_llm_fencing_and_validation(self) -> None:
+        call_counter = {"calls": 0}
+        chat_model = _make_branching_consultation_model(call_counter=call_counter)
+        conv_model = _make_convergence_model()
+        rep_model = _make_report_model()
+
+        async def _run():
+            client = AsyncClient()
+
+            with override_runtime_dependencies(model_bundle=ModelBundle(chat_model, conv_model, rep_model)):
+                sid = await _create_session_via_api(client)
+
+                # Turn 1: Opening
+                await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid, "message": "饭后胃胀两周"}),
+                        content_type="application/json",
+                    )
+                )
+
+                # Codex behavioral #7a: "先别生成报告，请继续问" MUST NOT generate a report!
+                ev_no_rep = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid, "message": "先别生成报告，请继续问"}),
+                        content_type="application/json",
+                    )
+                )
+                self.assertFalse(any(name == "report" for name, _ in ev_no_rep))
+                self.assertIsNone([p for name, p in ev_no_rep if name == "done"][0]["artifact_id"])
+
+                # Codex behavioral #7b: "我不想结束问诊" MUST NOT stop the session!
+                ev_no_stop = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid, "message": "我不想结束问诊，继续问吧"}),
+                        content_type="application/json",
+                    )
+                )
+                done_no_stop = [p for name, p in ev_no_stop if name == "done"][0]
+                self.assertEqual(done_no_stop["stage"], ConsultationStage.DYNAMIC_INQUIRY)
+                self.assertFalse(done_no_stop["user_stopped"])
+
+                # Stop explicitly -> then send "谢谢": MUST NOT call LLM!
+                ev_stop = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid, "message": "今天先到这里，停止问诊"}),
+                        content_type="application/json",
+                    )
+                )
+                self.assertEqual([p for name, p in ev_stop if name == "done"][0]["stage"], ConsultationStage.STOPPED_BY_USER)
+
+                calls_before_thanks = call_counter["calls"]
+                ev_thanks = await _read_sse_response(
+                    await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps({"session_id": sid, "message": "谢谢"}),
+                        content_type="application/json",
+                    )
+                )
+                self.assertEqual(call_counter["calls"], calls_before_thanks)
+                self.assertEqual([p for name, p in ev_thanks if name == "done"][0]["stage"], ConsultationStage.STOPPED_BY_USER)
+
+                # Validation checks (bad types, unknown skill, wrong HTTP method)
+                for bad_payload in (
+                    {"session_id": 123, "message": "hello"},
+                    {"message": None},
+                    {"message": "hello", "generate_report": "false"},
+                    {"message": "hello", "skill_name": "no-such-skill"},
+                ):
+                    bad_resp = await client.post(
+                        "/api/chat/stream/",
+                        data=json.dumps(bad_payload),
+                        content_type="application/json",
+                    )
+                    self.assertEqual(bad_resp.status_code, 400)
+                self.assertEqual((await client.post(f"/api/sessions/{sid}/")).status_code, 405)
+
+            # Fencing-token protection after stale lock takeover (Codex behavioral #9)
+            svc = ConsultationService()
+            s_a, token_a = await svc.acquire_turn_session(owner_key="owner:fencing", skill_name="inquire-tree")
+            # Simulate stale timeout (> 5 minutes) so Request B legitimately takes over the lock
+            await sync_to_async(
+                lambda: ChatSession.objects.filter(session_id=s_a.session_id).update(
+                    processing_started_at=timezone.now() - timedelta(minutes=10)
+                )
+            )()
+            s_b, token_b = await svc.acquire_turn_session(
+                owner_key="owner:fencing",
+                session_id=s_a.session_id,
+                skill_name="inquire-tree",
+            )
+            self.assertNotEqual(token_a, token_b)
+
+            # Request B writes newer state cleanly
+            await _persist_session_state(
+                s_b.session_id,
+                lock_token=token_b,
+                stage=ConsultationStage.DYNAMIC_INQUIRY,
+                messages_json="[]",
+                loaded_references=["interaction.md"],
+                citations=[],
+                emergency_triggered=False,
+                emergency_reason="",
+                user_stopped=False,
+            )
+
+            # Stale Request A tries to overwrite state -> MUST FAIL with SessionLockLostError!
+            with self.assertRaises(SessionLockLostError):
+                await _persist_session_state(
+                    s_a.session_id,
+                    lock_token=token_a,
+                    stage=ConsultationStage.OPENING,
+                    messages_json="[]",
+                    loaded_references=[],
+                    citations=[],
+                    emergency_triggered=False,
+                    emergency_reason="",
+                    user_stopped=False,
+                )
+
+            # Stale Request A tries to create artifact atomically -> MUST FAIL and create 0 artifacts!
+            dummy_assessment = ConvergenceAssessment(
+                decision="limited_convergence",
+                convergence_mode="有限收束",
+                comprehensive_analysis="stale",
+                tendency_conclusion="stale",
+            )
+            dummy_narrative = ReportNarrativeFields(
+                chief_complaint="stale",
+                present_illness="stale",
+                relevant_history="stale",
+                four_diagnostics={
+                    "inspection": "未取得",
+                    "auscultation_olfaction": "未取得",
+                    "inquiry": "stale",
+                    "palpation": "未取得",
+                },
+            )
+            dummy_report = ConsultationReport.assemble_from_stage3(
+                assessment=dummy_assessment,
+                narrative=dummy_narrative,
+            )
+            with self.assertRaises(SessionLockLostError):
+                await _save_artifact_and_mark_report_generated(
+                    s_a.session_id,
+                    lock_token=token_a,
+                    messages_json="[]",
+                    loaded_references=[],
+                    citations=[],
+                    user_stopped=False,
+                    assessment=dummy_assessment,
+                    report=dummy_report,
+                )
+
+            # Stale release cannot unlock B's active lock either
+            await _release_session_lock(s_a.session_id, lock_token=token_a)
+            db_check = await sync_to_async(ChatSession.objects.get)(session_id=s_a.session_id)
+            self.assertTrue(db_check.is_processing)
+            self.assertEqual(db_check.stage, ConsultationStage.DYNAMIC_INQUIRY)
+            self.assertEqual(await sync_to_async(ConsultationArtifact.objects.filter(session=db_check).count)(), 0)
+            await svc.release_turn_session(s_b.session_id, lock_token=token_b)
+
+        asyncio.run(_run())

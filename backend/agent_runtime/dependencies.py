@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,9 +31,15 @@ class HerbLensDeps:
     retrieval_service: KnowledgeRetrievalService
     stage: str = ConsultationStage.OPENING
     loaded_references: list[str] = field(default_factory=list)
+    loaded_references_this_turn: set[str] = field(default_factory=set)
+    compacted_references: set[str] = field(default_factory=set)
     citations_collected: list[str] = field(default_factory=list)
     evidence_records: list[dict[str, Any]] = field(default_factory=list)
     tool_audit_log: list[dict[str, Any]] = field(default_factory=list)
+    # Safe default: never transmit `authorized_local` document fulltext to remote LLM providers.
+    allow_authorized_local_fulltext: bool = False
+    # Callback wired by ConsultationService so emergency tool persists immediately inside tool call.
+    on_emergency_persist: Callable[[str], Awaitable[None]] | None = field(default=None, repr=False)
     emergency_triggered: bool = False
     emergency_reason: str = ""
     user_stopped: bool = False
@@ -50,3 +57,6 @@ class HerbLensDeps:
         clean = filename.strip()
         if clean and clean not in self.loaded_references:
             self.loaded_references.append(clean)
+        if clean:
+            self.loaded_references_this_turn.add(clean)
+            self.compacted_references.discard(clean)

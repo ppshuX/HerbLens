@@ -12,11 +12,12 @@ def build_safety_toolset(*, include_lifecycle_tools: bool = True) -> FunctionToo
     toolset: FunctionToolset[HerbLensDeps] = FunctionToolset()
 
     @toolset.tool
-    def trigger_emergency_interrupt(ctx: RunContext[HerbLensDeps], reason: str) -> str:
+    async def trigger_emergency_interrupt(ctx: RunContext[HerbLensDeps], reason: str) -> str:
         """Invoke immediately whenever suspected emergency or rapid deterioration is detected.
 
-        Per safety-and-limits.md, this terminates routine inquiry immediately and hard-blocks
-        generation of any regular TCM consultation report on the server.
+        Per safety-and-limits.md, this IMMEDIATELY persists emergency termination state to Django
+        storage before returning, so subsequent model failures or client disconnects can never
+        lose the interrupt state or allow regular report generation.
         """
         clean_reason = (reason or "检测到疑似急危重或病情迅速恶化风险线索").strip()
         ctx.deps.emergency_triggered = True
@@ -25,8 +26,10 @@ def build_safety_toolset(*, include_lifecycle_tools: bool = True) -> FunctionToo
         ctx.deps.tool_audit_log.append(
             {"tool": "trigger_emergency_interrupt", "reason": clean_reason}
         )
+        if ctx.deps.on_emergency_persist is not None:
+            await ctx.deps.on_emergency_persist(clean_reason)
         return (
-            "EMERGENCY_INTERRUPT_ACTIVE: 服务端已锁定急危重安全中断状态，常规问诊报告已被硬门禁禁止。"
+            "EMERGENCY_INTERRUPT_ACTIVE: 服务端已立即持久化急危重安全中断状态，常规问诊报告已被硬门禁禁止。"
             "请立即直接引导用户联系当地急救服务或就近急诊，必要时请身边人协助；不继续常规追问，不等待资料补充。"
         )
 

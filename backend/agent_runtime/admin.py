@@ -9,6 +9,7 @@ from agent_runtime.models import ChatSession, ConsultationArtifact
 class ChatSessionAdmin(admin.ModelAdmin):
     list_display = (
         "session_id",
+        "owner_key",
         "skill_name",
         "stage",
         "emergency_triggered",
@@ -18,8 +19,8 @@ class ChatSessionAdmin(admin.ModelAdmin):
         "updated_at",
     )
     list_filter = ("skill_name", "stage", "emergency_triggered", "user_stopped")
-    search_fields = ("session_id", "emergency_reason")
-    readonly_fields = ("version", "created_at", "updated_at")
+    search_fields = ("session_id", "owner_key", "emergency_reason")
+    readonly_fields = ("owner_key", "lock_token", "version", "created_at", "updated_at")
 
 
 @admin.register(ConsultationArtifact)

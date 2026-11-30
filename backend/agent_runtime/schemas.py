@@ -3,11 +3,19 @@
 Aligned directly with:
 - skills/inquire-tree/references/diagnosis-method.md (Stage 3 independent convergence)
 - skills/inquire-tree/references/report-template.md (Stage 4 seven-module report)
+
+Evidence & separation guarantee:
+- Stage 3 outputs ConvergenceAssessment, whose `professional_references` are grounded strictly
+  against actually retrieved session citations via `ground_convergence_assessment()`.
+- Stage 4 ReportAgent outputs ONLY `ReportNarrativeFields` (Modules 1–5 + safety notice);
+  Modules 6–7 (key facts, pending items, convergence mode, and full syndrome analysis) are
+  assembled deterministically from the validated Stage 3 ConvergenceAssessment so Stage 4
+  can never fabricate citations or strengthen conclusions.
 """
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Sequence
 
 from pydantic import BaseModel, Field
 
@@ -29,6 +37,10 @@ ConvergenceDecision = Literal[
     "limited_convergence",
     "normal_convergence",
 ]
+
+NO_VERIFIED_SOURCES_LIMITATION = (
+    "本次会话未实际查阅到本地已核验专业文献或共享知识条目，缺乏直接专业出处支撑。"
+)
 
 
 class InquiryDimensionItem(BaseModel):
@@ -75,11 +87,7 @@ class SyndromeCandidate(BaseModel):
 
 
 class ConvergenceAssessment(BaseModel):
-    """Independent Stage 3 convergence output per skills/inquire-tree/references/diagnosis-method.md.
-
-    Stage 3 performs holistic synthesis, evidence/counter-evidence weighing, professional source
-    verification, gap checking, and uncertainty preservation BEFORE Stage 4 formats the report.
-    """
+    """Independent Stage 3 convergence output per skills/inquire-tree/references/diagnosis-method.md."""
 
     decision: ConvergenceDecision = Field(
         description=(
@@ -120,7 +128,7 @@ class ConvergenceAssessment(BaseModel):
     )
     professional_references: list[str] = Field(
         default_factory=list,
-        description="5. 实际查阅的专业依据（含来源题名与章节/页码定位；若未查阅到须如实注明）",
+        description="5. 仅列出本会话工具实际查阅并采信的专业依据；未查阅时必须返回空列表 []",
     )
     limitations: list[str] = Field(
         default_factory=list,
@@ -131,8 +139,36 @@ class ConvergenceAssessment(BaseModel):
     )
 
 
+class ReportNarrativeFields(BaseModel):
+    """Stage 4 ReportAgent output limited strictly to user-facing factual record fields (Modules 1–5).
+
+    Stage 4 MUST NOT produce or rewrite Module 6 convergence mode or Module 7 syndrome analysis;
+    those are inherited verbatim from the validated, evidence-grounded Stage 3 ConvergenceAssessment.
+    """
+
+    is_simulated: bool = Field(default=True, description="是否为模拟问诊体验")
+    chief_complaint: str = Field(description="一、主诉（主要不适及持续时间）")
+    present_illness: str = Field(
+        description="二、现病史（起病时间、症状特征、演变、诱因、伴随表现及加重缓解因素）"
+    )
+    inquiry_highlights: list[InquiryDimensionItem] = Field(
+        default_factory=list,
+        description="三、问诊要录（仅保留本次相关维度）",
+    )
+    relevant_history: str = Field(
+        description="四、相关病史（既往史、用药与检查记录，保留来源与时间；未提及须明示）"
+    )
+    four_diagnostics: FourDiagnosticsRecord = Field(description="五、四诊采集情况")
+    safety_notice: str = Field(
+        default=(
+            "本报告包含基于用户自述及已取得资料形成的中医辨证倾向分析，"
+            "仅供健康信息参考，不构成临床诊断或医疗意见；如症状持续加重或出现报警征象，请及时线下就医。"
+        )
+    )
+
+
 class SyndromeAnalysisSection(BaseModel):
-    """Module 7 of ConsultationReport, directly presenting Stage 3 ConvergenceAssessment."""
+    """Module 7 of ConsultationReport, assembled directly from grounded Stage 3 assessment."""
 
     comprehensive_analysis: str = Field(description="1. 综合分析")
     candidate_directions: list[SyndromeCandidate] = Field(
@@ -141,13 +177,83 @@ class SyndromeAnalysisSection(BaseModel):
     )
     professional_references: list[str] = Field(
         default_factory=list,
-        description="5. 实际查阅的专业依据",
+        description="5. 实际查阅的专业依据（每条均可回查至本会话已取得的证据）",
     )
     limitations: list[str] = Field(
         default_factory=list,
         description="6. 判断局限",
     )
     tendency_conclusion: str = Field(description="7. 倾向性结论")
+
+
+def _extract_source_title(label: str) -> str:
+    clean = (label or "").strip()
+    if "（" in clean:
+        clean = clean.split("（", 1)[0].strip()
+    if "(" in clean:
+        clean = clean.split("(", 1)[0].strip()
+    return clean
+
+
+def ground_convergence_assessment(
+    assessment: ConvergenceAssessment,
+    retrieved_citations: Sequence[str],
+) -> ConvergenceAssessment:
+    """Enforce evidence-grounding on Stage 3 output before persisting or assembling a report.
+
+    Invariants:
+    1. Every reference in `professional_references` MUST trace back to an actually retrieved
+       source in `retrieved_citations`; unconsulted / fabricated references are stripped.
+    2. When zero professional references were actually retrieved in the session,
+       `professional_references` is forced to `[]`, an explicit lack-of-reference limitation is
+       recorded, and no candidate may claim `倾向性相对明确`.
+    """
+    canonical_retrieved = [c.strip() for c in retrieved_citations if c and c.strip()]
+    retrieved_by_exact = {c: c for c in canonical_retrieved}
+    retrieved_titles: list[tuple[str, str]] = [
+        (_extract_source_title(c), c) for c in canonical_retrieved if _extract_source_title(c)
+    ]
+
+    grounded_refs: list[str] = []
+    if canonical_retrieved:
+        for ref in assessment.professional_references:
+            candidate = (ref or "").strip()
+            if not candidate:
+                continue
+            matched: str | None = None
+            if candidate in retrieved_by_exact:
+                matched = retrieved_by_exact[candidate]
+            else:
+                ref_title = _extract_source_title(candidate)
+                for src_title, canonical in retrieved_titles:
+                    if ref_title and (ref_title == src_title or src_title in candidate or candidate in canonical):
+                        matched = canonical
+                        break
+            if matched and matched not in grounded_refs:
+                grounded_refs.append(matched)
+
+    limitations = list(assessment.limitations)
+    candidates = list(assessment.candidate_directions)
+
+    if not canonical_retrieved:
+        grounded_refs = []
+        if not any("未实际查阅" in item or "缺乏直接专业出处" in item for item in limitations):
+            limitations.append(NO_VERIFIED_SOURCES_LIMITATION)
+        # Per diagnosis-method.md §6, "倾向性相对明确" requires verified professional evidence.
+        candidates = [
+            cand.model_copy(update={"tendency_level": "存在一定倾向，但依据有限"})
+            if cand.tendency_level == "倾向性相对明确"
+            else cand
+            for cand in candidates
+        ]
+
+    return assessment.model_copy(
+        update={
+            "professional_references": grounded_refs,
+            "limitations": limitations,
+            "candidate_directions": candidates,
+        }
+    )
 
 
 class ConsultationReport(BaseModel):
@@ -176,6 +282,34 @@ class ConsultationReport(BaseModel):
             "仅供健康信息参考，不构成临床诊断或医疗意见；如症状持续加重或出现报警征象，请及时线下就医。"
         )
     )
+
+    @classmethod
+    def assemble_from_stage3(
+        cls,
+        *,
+        assessment: ConvergenceAssessment,
+        narrative: ReportNarrativeFields,
+    ) -> "ConsultationReport":
+        """Deterministically merge Stage 4 factual record fields with grounded Stage 3 analysis."""
+        return cls(
+            is_simulated=narrative.is_simulated,
+            chief_complaint=narrative.chief_complaint,
+            present_illness=narrative.present_illness,
+            inquiry_highlights=list(narrative.inquiry_highlights),
+            relevant_history=narrative.relevant_history,
+            four_diagnostics=narrative.four_diagnostics,
+            key_facts=list(assessment.key_facts),
+            pending_items=list(assessment.pending_items),
+            convergence_mode=assessment.convergence_mode,
+            syndrome_analysis=SyndromeAnalysisSection(
+                comprehensive_analysis=assessment.comprehensive_analysis,
+                candidate_directions=list(assessment.candidate_directions),
+                professional_references=list(assessment.professional_references),
+                limitations=list(assessment.limitations),
+                tendency_conclusion=assessment.tendency_conclusion,
+            ),
+            safety_notice=narrative.safety_notice,
+        )
 
     def to_markdown(self) -> str:
         """Render the validated report strictly following report-template.md."""

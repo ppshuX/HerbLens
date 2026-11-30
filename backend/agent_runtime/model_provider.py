@@ -6,6 +6,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
@@ -19,10 +20,21 @@ ModelRole = Literal["consultation", "convergence", "report"]
 
 # Providers explicitly confirmed to accept an OpenAI-compatible `extra_body` payload.
 _EXTRA_BODY_CAPABLE_PROVIDERS = frozenset({"openai_compatible", "deepseek", "ollama"})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 class LLMConfigurationError(RuntimeError):
     """Raised when required LLM provider environment variables are missing or invalid."""
+
+
+def is_local_model_endpoint(base_url: str) -> bool:
+    """Return True only when base_url explicitly points to a local loopback interface."""
+    raw = (base_url or "").strip()
+    if not raw:
+        return False
+    parsed = urlparse(raw)
+    host = (parsed.hostname or "").strip().lower()
+    return host in _LOOPBACK_HOSTS
 
 
 @dataclass(frozen=True)
@@ -99,6 +111,16 @@ class LLMConfig:
             extra_body=extra_body,
         )
 
+    @property
+    def is_remote_destination(self) -> bool:
+        """True unless the model is explicitly served on local loopback (e.g. local Ollama)."""
+        if self.provider == "ollama":
+            effective_url = self.base_url or "http://127.0.0.1:11434/v1"
+            return not is_local_model_endpoint(effective_url)
+        if self.provider == "openai_compatible" and is_local_model_endpoint(self.base_url):
+            return False
+        return True
+
     def model_name_for(self, role: ModelRole) -> str:
         if role == "convergence" and self.convergence_model:
             return self.convergence_model
@@ -113,9 +135,6 @@ class LLMConfig:
             "temperature": self.temperature,
             "timeout": self.timeout_seconds,
         }
-        # Only pass extra_body when explicitly configured AND provider is confirmed compatible.
-        # thinking_budget is NOT blindly sent to arbitrary OpenAI-compatible gateways because
-        # unsupported fields often cause HTTP 400 errors; callers opt in via extra_body if needed.
         if self.extra_body and self.provider in _EXTRA_BODY_CAPABLE_PROVIDERS:
             settings["extra_body"] = dict(self.extra_body)
         return ModelSettings(**settings)
@@ -123,12 +142,14 @@ class LLMConfig:
 
 @dataclass(frozen=True)
 class ModelBundle:
-    """Resolved Pydantic AI models for consultation, convergence, and structured report roles."""
+    """Resolved Pydantic AI models and destination classification for runtime policy enforcement."""
 
     consultation_model: Model
     convergence_model: Model
     report_model: Model
     model_settings: ModelSettings | None = None
+    # Conservative default: treat model as remote unless explicitly configured as local loopback.
+    is_remote_model: bool = True
 
 
 def build_model_from_config(config: LLMConfig, *, role: ModelRole = "consultation") -> Model:
@@ -197,4 +218,5 @@ def build_model_bundle(config: LLMConfig | None = None) -> ModelBundle:
         convergence_model=convergence,
         report_model=report,
         model_settings=settings,
+        is_remote_model=cfg.is_remote_destination,
     )

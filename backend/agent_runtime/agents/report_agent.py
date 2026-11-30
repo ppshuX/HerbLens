@@ -1,9 +1,11 @@
-"""Independent Stage 4 (Structured Report Formatting) Agent per report-template.md.
+"""Independent Stage 4 (Structured Report Narrative) Agent per report-template.md.
 
 Responsibility boundary:
-  Report Agent ONLY organizes and formats the already-completed Stage 3 ConvergenceAssessment
-  and factual dialogue record into the validated 7-module ConsultationReport. It MUST NOT
-  re-diagnose, invent unacquired four-diagnostic observations, or override uncertainty.
+  Stage 4 ReportAgent outputs ONLY `ReportNarrativeFields` (Modules 1–5 factual record fields
+  and safety notice). Modules 6–7 (key facts, pending items, convergence mode, syndrome analysis,
+  candidate tendencies, grounded references, and limitations) are copied verbatim from the
+  validated Stage 3 `ConvergenceAssessment` in Python code so Stage 4 cannot re-diagnose,
+  fabricate unconsulted references, or strengthen conclusions.
 """
 
 from __future__ import annotations
@@ -12,16 +14,16 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.models import Model
 
 from agent_runtime.dependencies import HerbLensDeps
-from agent_runtime.schemas import ConsultationReport
+from agent_runtime.schemas import ReportNarrativeFields
 from agent_runtime.skill_loader import read_skill_reference_file
 
 
-def create_report_agent(model: Model) -> Agent[HerbLensDeps, ConsultationReport]:
-    """Create the structured Stage 4 Report Agent outputting validated ConsultationReport."""
-    agent: Agent[HerbLensDeps, ConsultationReport] = Agent(
+def create_report_agent(model: Model) -> Agent[HerbLensDeps, ReportNarrativeFields]:
+    """Create the structured Stage 4 Report Agent outputting narrative/record fields only."""
+    agent: Agent[HerbLensDeps, ReportNarrativeFields] = Agent(
         model=model,
         deps_type=HerbLensDeps,
-        output_type=ConsultationReport,
+        output_type=ReportNarrativeFields,
         retries=2,
     )
 
@@ -32,16 +34,14 @@ def create_report_agent(model: Model) -> Agent[HerbLensDeps, ConsultationReport]
             "report-template.md",
             skills_dir=ctx.deps.skills_dir,
         )
-        cites = "；".join(ctx.deps.citations_collected) or "无已查阅本地来源（须如实说明专业依据局限）"
         return (
-            "你正在执行 HerbLens inquire-tree 的【独立阶段 4：生成结构化问诊报告】，"
-            "输出严格符合 ConsultationReport Schema 的七模块报告。\n\n"
+            "你正在执行 HerbLens inquire-tree 的【独立阶段 4：问诊事实记录整理】，"
+            "仅输出符合 ReportNarrativeFields Schema 的客观病历事实栏目（一～五及安全提示）。\n\n"
             "【核心职责边界】\n"
-            "- 你只负责整理与呈现已经完成的阶段 3 收束判断（ConvergenceAssessment）和真实问诊事实，严禁重新诊断或改写结论确定性。\n"
+            "- 第六、七模块（问诊小结、收束情况、辨证倾向分析、专业依据与判断局限）由服务端直接复用已校验的阶段 3 收束结果，你无需也不能重新诊断或改写结论。\n"
             "- 严禁编造任何未采集的望诊、闻诊、切诊或未询问维度的信息；线上未取得项目须明确标注“未取得”。\n"
-            "- 明确区分用户自述、专业倾向判断、明确否认、未询问、未注意及未取得信息。\n"
-            "- 保留全部实际查阅的专业出处与局限性说明，不得泄露任何内部检索得分或技术日志。\n"
-            f"- 本会话已记录的核验出处：{cites}\n\n"
+            "- 明确区分用户自述、明确否认、未询问、未注意及未取得信息，存在未解决矛盾时如实分别记录。\n"
+            "- 不得泄露任何内部检索参数或技术日志。\n\n"
             "【报告生成规范 report-template.md】\n"
             f"{report_md}"
         )

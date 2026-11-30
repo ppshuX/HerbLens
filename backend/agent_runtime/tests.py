@@ -244,15 +244,19 @@ class RuntimeKnowledgeBridgeTests(TransactionTestCase):
         service = ConsultationService(model_bundle=bundle)
 
         async def _run():
-            session = await service.acquire_turn_session("test-piman-hit", "inquire-tree")
+            session, lock_token = await service.acquire_turn_session(
+                owner_key="test-owner:piman-hit",
+                skill_name="inquire-tree",
+            )
             chunks = [
                 c
                 async for c in service.stream_turn(
                     session=session,
+                    lock_token=lock_token,
                     user_message="最近饭后胃胀，痰湿内阻和脾胃湿热怎么鉴别？",
                 )
             ]
-            snap = await get_session_snapshot("test-piman-hit")
+            snap = await get_session_snapshot(session.session_id, owner_key="test-owner:piman-hit")
             return _parse_sse_frames(chunks), snap
 
         events, snap = asyncio.run(_run())
@@ -270,15 +274,19 @@ class RuntimeKnowledgeBridgeTests(TransactionTestCase):
         service = ConsultationService(model_bundle=bundle)
 
         async def _run():
-            session = await service.acquire_turn_session("test-bumei-miss", "inquire-tree")
+            session, lock_token = await service.acquire_turn_session(
+                owner_key="test-owner:bumei-miss",
+                skill_name="inquire-tree",
+            )
             chunks = [
                 c
                 async for c in service.stream_turn(
                     session=session,
+                    lock_token=lock_token,
                     user_message="最近一个月入睡困难，心脾两虚和心肾不交怎么鉴别？",
                 )
             ]
-            snap = await get_session_snapshot("test-bumei-miss")
+            snap = await get_session_snapshot(session.session_id, owner_key="test-owner:bumei-miss")
             return _parse_sse_frames(chunks), snap
 
         events, snap = asyncio.run(_run())
@@ -317,8 +325,18 @@ class RuntimeKnowledgeBridgeTests(TransactionTestCase):
         service = ConsultationService(model_bundle=bundle, retrieval_service=custom_service)
 
         async def _run():
-            session = await service.acquire_turn_session("test-future-rag", "inquire-tree")
-            chunks = [c async for c in service.stream_turn(session=session, user_message="痞满证候")]
+            session, lock_token = await service.acquire_turn_session(
+                owner_key="test-owner:future-rag",
+                skill_name="inquire-tree",
+            )
+            chunks = [
+                c
+                async for c in service.stream_turn(
+                    session=session,
+                    lock_token=lock_token,
+                    user_message="痞满证候",
+                )
+            ]
             return _parse_sse_frames(chunks)
 
         events = asyncio.run(_run())

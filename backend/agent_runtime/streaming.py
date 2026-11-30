@@ -26,6 +26,14 @@ class SessionBusyError(RuntimeError):
     """Raised when an overlapping request hits a session that is already processing a turn."""
 
 
+class SessionLockLostError(SessionBusyError):
+    """Raised when a slow request's fencing lock_token was superseded before write/commit."""
+
+
+class SessionNotFoundError(LookupError):
+    """Raised when a session_id does not exist or does not belong to the requesting owner."""
+
+
 # User-facing progress labels hiding tool names, arguments, scores, chunks, and backend details.
 USER_SAFE_TOOL_STATUS: dict[str, str] = {
     "read_skill_reference": "正在整理问诊思路……",
@@ -58,10 +66,20 @@ def redact_sensitive_text(text: str) -> str:
 
 def sanitize_error_for_client(exc: Exception) -> dict[str, str]:
     """Convert runtime exceptions into safe SSE error payloads without leaking secrets or stacks."""
+    if isinstance(exc, SessionLockLostError):
+        return {
+            "code": "session_lock_lost",
+            "message": "本轮处理超时，会话已被新请求接管；为保护历史记录，本次未覆盖保存，请重新发送。",
+        }
     if isinstance(exc, SessionBusyError):
         return {
             "code": "session_busy",
             "message": "当前会话正在处理上一条消息，请稍候片刻后再发送。",
+        }
+    if isinstance(exc, SessionNotFoundError):
+        return {
+            "code": "session_not_found",
+            "message": "未找到对应的问诊会话，请先新建会话或检查会话状态。",
         }
     if isinstance(exc, LLMConfigurationError):
         return {

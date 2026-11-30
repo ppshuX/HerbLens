@@ -29,5 +29,5 @@ M1.2 / M1.3 从[四类任务](docs/concept-baseline.md#requirements)各一张场
 ## 后端底座与 Agent Runtime 进展（PR #3 / PR #4 分支）
 
 - **共享知识体系 MVP（`feat/shared-knowledge-foundation`）**：已建立 Django 6 + SQLite 知识元数据模型、痞满 4 篇已核验 Markdown 知识及 `KnowledgeRetrievalService`（MVP 关键词检索后端），待独立审查合入。
-- **Pydantic AI Runtime 接入（`feat/pydantic-ai-runtime`）**：已引入 `pydantic-ai-slim[openai]==2.77.0` 替代原确定性占位 `consultation_pipeline.py`，实现真实 `inquire-tree` Markdown Skill 渐进加载、共享知识工具集、独立阶段 3 收束判断（`ConvergenceAssessment`）、阶段 4 七模块结构化报告（`ConsultationReport`）、`ProcessHistory` 非破坏性上下文裁剪、医疗安全硬门禁与 Django ASGI SSE 接口（`POST /api/chat/stream/`、`GET /api/sessions/<session_id>/`）。
-- **已验证与未完成边界**：26 项确定性自动化测试（`FunctionModel`）全部通过，并已完成一次 `deepseek-flash` 真实模型双病例分叉与急危重中断冒烟验证；Vue 3 对话前端、Hybrid RAG 后端及中医临床专家审核仍属后续待办，尚待独立 Code Review 后再决定合入。
+- **Pydantic AI Runtime 接入（`feat/pydantic-ai-runtime`）**：已引入 `pydantic-ai-slim[openai]==2.77.0` 替代原确定性占位 `consultation_pipeline.py`，实现服务端签发与归属校验会话、真实 `inquire-tree` Markdown Skill 渐进加载（支持压缩后按需重读）、共享知识工具集（阻断 `authorized_local` 全文向远端模型外发）、证据锚定的独立阶段 3 收束判断（`ConvergenceAssessment`）、仅负责事实呈现的阶段 4 报告组装（`ConsultationReport`）、即时持久化的急危重安全硬门禁、Fencing Token 并发原子写与 Django ASGI SSE 接口（`POST /api/sessions/`、`POST /api/chat/stream/`、`GET /api/sessions/<session_id>/`）。
+- **已验证与未完成边界**：确定性自动化测试（`FunctionModel`）全部通过并覆盖 Codex 审查提出的权限、急症耐久、否定判定、出处锚定、本地文献外发、意图否定、压缩重读与过期锁防护反例；本轮重构后未重跑付费远端模型；纯对话记录目前尚未含自动 PII 隐私脱敏，Vue 3 前端、Hybrid RAG 及中医临床专家审核仍属后续待办，待 Codex 复审后再决定合入。

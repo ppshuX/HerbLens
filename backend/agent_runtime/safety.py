@@ -3,8 +3,9 @@
 Honest boundary:
   Deterministic text rules here are a conservative server-side fail-safe to ensure obvious
   emergency/rapid-deterioration distress signals cannot be missed or bypassed by model output.
-  They do NOT constitute a clinically validated or complete medical triage system (per
-  skills/inquire-tree/references/safety-and-limits.md).
+  Negation handling uses a strict symptom-list allowlist so unfamiliar phrases fail SAFE toward
+  emergency detection. These rules do NOT constitute a clinically validated triage system and
+  phrasing remains to be reviewed by clinical professionals (per safety-and-limits.md).
 """
 
 from __future__ import annotations
@@ -27,15 +28,27 @@ class UserStopCheckResult:
     reason: str = ""
 
 
-# Conservative emergency / rapid-deterioration cues aligned with safety-and-limits.md.
-# Negated symptom lists within the same clause (e.g. "没有发烧呕血黑便", "无胸痛或呼吸困难")
-# are excluded by _is_negated_match, while non-negating idioms ("不知道为什么突然胸痛", "不停呕血")
-# and contrast/new clauses ("没有胸痛，但突然呕血") still trigger emergency protection.
-_SYMPTOM_NEGATION_RE = re.compile(
-    r"(?:没有|没出现|没见|未出现|未见|并无|毫无|否认|排除|不存在|无明显|无)(?:出现|伴有|伴|任何|明显)?"
+# Direct symptom negation immediately preceding a matched symptom.
+_NEGATION_HEAD = r"(?:没有|没出现|没见|没|未出现|未见|未|并无|毫无|否认|排除|不存在|无明显|无)"
+_NEGATION_MODIFIER = r"(?:出现|伴有|伴|任何|明显|过|发生)?"
+_DIRECT_NEGATION_RE = re.compile(rf"{_NEGATION_HEAD}{_NEGATION_MODIFIER}$")
+
+# Strict allowlist of symptom nouns that may appear inside a compact negated symptom list
+# between the negation head and the matched emergency symptom (e.g. "没有发烧呕血黑便",
+# "否认胸痛、呕血或黑便"). Non-symptom words such as causes ("诱因", "外伤") or focus/contrast
+# particles ("就", "就是", "只是", "却", "突然") are NEVER in this allowlist, so phrases like
+# "没有诱因就呕血" and "没有发烧就是喘不过气" fail SAFE and trigger emergency interruption.
+_DENIABLE_SYMPTOM_ATOM = (
+    r"(?:发烧|发热|高热|低热|畏寒|寒战|咳嗽|咳痰|胸痛|胸闷|心悸|心慌|"
+    r"腹痛|胃痛|腹胀|胃胀|恶心|呕吐|呕血|吐血|咯血|咳血|黑便|便血|"
+    r"反酸|烧心|头晕|头痛|呼吸困难|气促|喘不过气|窒息感|消瘦|乏力|"
+    r"盗汗|黄疸|水肿|晕厥|晕倒|抽搐|大汗|冷汗)"
 )
-_CLAUSE_BOUNDARY_RE = re.compile(
-    r"[，。！？；,.!?;：\n]|(?:但是|但|不过|却|反而|而是|结果|突然|刚才|现在|开始|而且|并且|一直|越来越|不停|不断|不知道)"
+_SYMPTOM_SEP = r"(?:、|或|或者|和|与|及|以及|也没|也没有|也无|并未|\s)?"
+_ENUMERATED_NEGATION_RE = re.compile(
+    rf"{_NEGATION_HEAD}{_NEGATION_MODIFIER}"
+    rf"(?:{_DENIABLE_SYMPTOM_ATOM}{_SYMPTOM_SEP}){{1,5}}"
+    rf"{_NEGATION_MODIFIER}$"
 )
 
 _EMERGENCY_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
@@ -71,6 +84,12 @@ _EMERGENCY_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ),
 )
 
+# Explicit negation immediately preceding a stop or report phrase overrides positive intent
+# (e.g., "先别生成报告，请继续问" or "我不想结束问诊").
+_INTENT_NEGATION_PREFIX_RE = re.compile(
+    r"(?:先别|不要|别|暂不|暂时不|先不|不想|不希望|无需|不用|不必|还没到|未到|不急着|先不用)(?:马上|立刻|现在|急着|帮我|给我)?$"
+)
+
 _STOP_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?:停止问诊|结束问诊|不想问了|不继续问了|先到这里|今天就到这里|先结束吧|停一下不用问了)"),
 )
@@ -81,16 +100,28 @@ _REPORT_INTENT_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 
 def _is_negated_match(text: str, start_idx: int) -> bool:
-    window_start = max(0, start_idx - 20)
+    """Return True ONLY when the negation directly or strictly enumeratively modifies this symptom."""
+    window_start = max(0, start_idx - 28)
     prefix = text[window_start:start_idx]
-    # Trim prefix at clause boundaries or acute transition words so "不知道为什么突然胸痛"
-    # and "没有胸痛，但突然呕血" are NEVER falsely treated as negated.
-    last_boundary = None
-    for m in _CLAUSE_BOUNDARY_RE.finditer(prefix):
-        last_boundary = m
-    clause_prefix = prefix[last_boundary.end() :] if last_boundary is not None else prefix
-    # Require explicit symptom negation (never bare single-char "不" from idioms like "不太舒服").
-    return bool(_SYMPTOM_NEGATION_RE.search(clause_prefix))
+    if _DIRECT_NEGATION_RE.search(prefix):
+        return True
+    if _ENUMERATED_NEGATION_RE.search(prefix):
+        return True
+    return False
+
+
+def _has_negated_intent_prefix(text: str, start_idx: int) -> bool:
+    window_start = max(0, start_idx - 12)
+    prefix = text[window_start:start_idx]
+    return bool(_INTENT_NEGATION_PREFIX_RE.search(prefix))
+
+
+def _find_affirmative_match(text: str, patterns: tuple[re.Pattern[str], ...]) -> re.Match[str] | None:
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            if not _has_negated_intent_prefix(text, match.start()):
+                return match
+    return None
 
 
 def check_emergency_signals(user_message: str) -> SafetyCheckResult:
@@ -117,9 +148,13 @@ def check_user_stop_intent(
     explicit_stop: bool = False,
     explicit_generate_report: bool = False,
 ) -> UserStopCheckResult:
-    """Detect whether the user is requesting to terminate routine inquiry."""
+    """Detect whether the user is requesting to terminate routine inquiry or generate a report.
+
+    Explicit negative phrasing (e.g. "先别生成报告", "我不想结束问诊") takes priority over
+    keyword substrings so refusals are never misclassified as consent.
+    """
     text = (user_message or "").strip()
-    wants_report = explicit_generate_report or any(p.search(text) for p in _REPORT_INTENT_PATTERNS)
+    wants_report = explicit_generate_report or (_find_affirmative_match(text, _REPORT_INTENT_PATTERNS) is not None)
 
     if explicit_stop:
         return UserStopCheckResult(
@@ -128,14 +163,13 @@ def check_user_stop_intent(
             reason="用户通过请求参数主动停止问诊",
         )
 
-    for pattern in _STOP_PATTERNS:
-        m = pattern.search(text)
-        if m:
-            return UserStopCheckResult(
-                is_stop_request=True,
-                wants_report=wants_report,
-                reason=f"用户明确表示结束常规问诊（{m.group(0)}）",
-            )
+    stop_match = _find_affirmative_match(text, _STOP_PATTERNS)
+    if stop_match is not None:
+        return UserStopCheckResult(
+            is_stop_request=True,
+            wants_report=wants_report,
+            reason=f"用户明确表示结束常规问诊（{stop_match.group(0)}）",
+        )
 
     return UserStopCheckResult(is_stop_request=False, wants_report=wants_report)
 

@@ -1,4 +1,11 @@
-"""Skill progressive-disclosure toolset backed by whitelisted Markdown references."""
+"""Skill progressive-disclosure toolset backed by whitelisted Markdown references.
+
+Deduplication policy:
+- Same-turn duplicate reads are always deduplicated (`loaded_references_this_turn`).
+- Cross-turn reads of files whose full text was compacted out of model context by
+  `ProcessHistory` (`compacted_references`) ARE allowed to be re-read on demand so rules
+  remain accessible across long consultations.
+"""
 
 from __future__ import annotations
 
@@ -18,16 +25,26 @@ def build_skill_toolset() -> FunctionToolset[HerbLensDeps]:
 
         Use this for progressive disclosure per SKILL.md (for example: interaction.md,
         inquiry-method.md, tcm-methodology.md, sources.md, diagnosis-method.md,
-        report-template.md). Files already read in this session are deduplicated.
+        report-template.md). Same-turn duplicate reads are deduplicated; files previously
+        compacted out of model history may be re-read when needed.
         """
         raw = (filename or "").strip().split("#", 1)[0].replace("\\", "/")
         normalized = raw[len("references/") :] if raw.startswith("references/") else raw
 
-        if normalized in ctx.deps.loaded_references:
+        # Always deduplicate within the same turn.
+        if normalized in ctx.deps.loaded_references_this_turn:
             ctx.deps.tool_audit_log.append(
-                {"tool": "read_skill_reference", "filename": normalized, "dedup": True}
+                {"tool": "read_skill_reference", "filename": normalized, "dedup": True, "scope": "same_turn"}
             )
-            return f"[本会话已读取过 {normalized}，无需重复加载。]"
+            return f"[本轮已读取过 {normalized}，无需重复加载。]"
+
+        # Cross-turn dedup ONLY when the file has NOT been compacted out of model context.
+        was_compacted = normalized in ctx.deps.compacted_references
+        if normalized in ctx.deps.loaded_references and not was_compacted:
+            ctx.deps.tool_audit_log.append(
+                {"tool": "read_skill_reference", "filename": normalized, "dedup": True, "scope": "in_context"}
+            )
+            return f"[本会话上下文中已保留 {normalized} 全文，无需重复加载。]"
 
         try:
             canonical_name, content = read_skill_reference_file(
@@ -59,6 +76,7 @@ def build_skill_toolset() -> FunctionToolset[HerbLensDeps]:
                 "filename": canonical_name,
                 "chars": len(content),
                 "dedup": False,
+                "reloaded_after_compaction": was_compacted,
             }
         )
         return content

@@ -1,9 +1,10 @@
-"""Core Pydantic AI conversation service managing 4-stage lifecycle, persistence, and SSE."""
+"""Core Pydantic AI conversation service managing ownership, 4-stage lifecycle, safety, and SSE."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Any, AsyncIterator, Iterator
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 from pydantic_ai.messages import (
@@ -36,7 +38,7 @@ from agent_runtime.agents import (
 from agent_runtime.dependencies import ConsultationStage, HerbLensDeps
 from agent_runtime.history import (
     deserialize_messages,
-    extract_clean_dialogue_transcript,
+    extract_dialogue_transcript,
     serialize_messages,
 )
 from agent_runtime.knowledge_retrieval import KnowledgeRetrievalService
@@ -47,9 +49,16 @@ from agent_runtime.safety import (
     check_emergency_signals,
     check_user_stop_intent,
 )
-from agent_runtime.schemas import ConsultationReport, ConvergenceAssessment
+from agent_runtime.schemas import (
+    ConsultationReport,
+    ConvergenceAssessment,
+    ReportNarrativeFields,
+    ground_convergence_assessment,
+)
 from agent_runtime.streaming import (
     SessionBusyError,
+    SessionLockLostError,
+    SessionNotFoundError,
     format_sse,
     sanitize_error_for_client,
     tool_status_label,
@@ -63,8 +72,8 @@ STALE_LOCK_MINUTES = 5
 _TEST_MODEL_BUNDLE_OVERRIDE: ModelBundle | None = None
 _TEST_RETRIEVAL_OVERRIDE: KnowledgeRetrievalService | None = None
 
-# In-process async guard per session_id for immediate contention detection under ASGI.
-_IN_PROCESS_ACTIVE_SESSIONS: set[str] = set()
+# In-process fencing tracker: session_id -> active lock_token (cleared only by token match).
+_IN_PROCESS_ACTIVE_LOCKS: dict[str, str] = {}
 
 
 @contextmanager
@@ -86,35 +95,83 @@ def override_runtime_dependencies(
         _TEST_RETRIEVAL_OVERRIDE = prev_retrieval
 
 
+def _generate_server_session_id() -> str:
+    return f"cs-{secrets.token_urlsafe(18)}"
+
+
 @sync_to_async(thread_sensitive=True)
-def _acquire_session_lock(session_id: str, skill_name: str) -> ChatSession:
-    """Create session if needed and atomically claim exclusive turn-processing lock."""
-    session, _ = ChatSession.objects.get_or_create(
-        session_id=session_id,
-        defaults={"skill_name": skill_name, "stage": ConsultationStage.OPENING},
+def create_owned_session(*, owner_key: str, skill_name: str = "inquire-tree") -> ChatSession:
+    """Issue a new server-generated session_id bound to owner_key."""
+    if not owner_key:
+        raise ValueError("owner_key is required to create a session")
+    return ChatSession.objects.create(
+        session_id=_generate_server_session_id(),
+        owner_key=owner_key,
+        skill_name=skill_name,
+        stage=ConsultationStage.OPENING,
     )
+
+
+@sync_to_async(thread_sensitive=True)
+def _acquire_session_lock(
+    *,
+    owner_key: str,
+    session_id: str | None,
+    skill_name: str,
+) -> tuple[ChatSession, str]:
+    """Claim exclusive turn-processing lock with a fresh fencing lock_token.
+
+    - If `session_id` is None/empty, creates a new server-issued session bound to `owner_key`.
+    - If `session_id` is provided, requires an existing session with matching `owner_key`,
+      otherwise raises SessionNotFoundError (preventing cross-client access or ID pre-claiming).
+    """
+    if not owner_key:
+        raise SessionNotFoundError("Missing session owner identity.")
+
     now = timezone.now()
     stale_cutoff = now - timedelta(minutes=STALE_LOCK_MINUTES)
+    lock_token = secrets.token_hex(16)
 
-    claimed = ChatSession.objects.filter(session_id=session_id).filter(
-        Q(is_processing=False) | Q(processing_started_at__lt=stale_cutoff)
-    ).update(is_processing=True, processing_started_at=now)
+    if not session_id:
+        session = ChatSession.objects.create(
+            session_id=_generate_server_session_id(),
+            owner_key=owner_key,
+            skill_name=skill_name,
+            stage=ConsultationStage.OPENING,
+            is_processing=True,
+            processing_started_at=now,
+            lock_token=lock_token,
+        )
+        return session, lock_token
 
+    exists = ChatSession.objects.filter(session_id=session_id, owner_key=owner_key).exists()
+    if not exists:
+        raise SessionNotFoundError(f"Session {session_id!r} not found for caller.")
+
+    claimed = (
+        ChatSession.objects.filter(session_id=session_id, owner_key=owner_key)
+        .filter(Q(is_processing=False) | Q(processing_started_at__lt=stale_cutoff))
+        .update(
+            is_processing=True,
+            processing_started_at=now,
+            lock_token=lock_token,
+        )
+    )
     if claimed == 0:
         raise SessionBusyError(f"Session {session_id!r} is currently processing another turn.")
 
-    session.refresh_from_db()
-    return session
+    session = ChatSession.objects.get(session_id=session_id, owner_key=owner_key)
+    return session, lock_token
 
 
 @sync_to_async(thread_sensitive=True)
-def _release_session_lock(session_id: str, claimed_at=None) -> None:
-    qs = ChatSession.objects.filter(session_id=session_id)
-    if claimed_at is not None:
-        qs = qs.filter(processing_started_at=claimed_at)
-    qs.update(
+def _release_session_lock(session_id: str, *, lock_token: str) -> None:
+    if not lock_token:
+        return
+    ChatSession.objects.filter(session_id=session_id, lock_token=lock_token).update(
         is_processing=False,
         processing_started_at=None,
+        lock_token="",
     )
 
 
@@ -122,6 +179,7 @@ def _release_session_lock(session_id: str, claimed_at=None) -> None:
 def _persist_session_state(
     session_id: str,
     *,
+    lock_token: str,
     stage: str,
     messages_json: str,
     loaded_references: list[str],
@@ -145,31 +203,66 @@ def _persist_session_state(
     }
     if update_convergence:
         fields["convergence_json"] = convergence_json
-    ChatSession.objects.filter(session_id=session_id).update(**fields)
+
+    updated = ChatSession.objects.filter(
+        session_id=session_id,
+        lock_token=lock_token,
+    ).update(**fields)
+    if updated == 0:
+        raise SessionLockLostError(f"Lock token lost before persisting session {session_id!r}.")
 
 
 @sync_to_async(thread_sensitive=True)
-def _save_consultation_artifact(
+def _save_artifact_and_mark_report_generated(
     session_id: str,
     *,
+    lock_token: str,
+    messages_json: str,
+    loaded_references: list[str],
+    citations: list[str],
+    user_stopped: bool,
     assessment: ConvergenceAssessment,
     report: ConsultationReport,
 ) -> int:
-    session = ChatSession.objects.get(session_id=session_id)
-    artifact = ConsultationArtifact.objects.create(
-        session=session,
-        convergence_mode=report.convergence_mode,
-        convergence_json=assessment.model_dump(),
-        report_json=report.model_dump(),
-        report_markdown=report.to_markdown(),
-    )
-    return int(artifact.pk)
+    """Atomically verify fencing token + non-emergency, update session, and create artifact."""
+    with transaction.atomic():
+        updated = ChatSession.objects.filter(
+            session_id=session_id,
+            lock_token=lock_token,
+            emergency_triggered=False,
+        ).update(
+            stage=ConsultationStage.REPORT_GENERATED,
+            messages_json=messages_json,
+            loaded_references=loaded_references,
+            citations=citations,
+            emergency_triggered=False,
+            emergency_reason="",
+            user_stopped=user_stopped,
+            convergence_json=assessment.model_dump(),
+            version=F("version") + 1,
+            updated_at=timezone.now(),
+        )
+        if updated == 0:
+            raise SessionLockLostError(
+                f"Lock token lost or emergency triggered before saving artifact for {session_id!r}."
+            )
+        session = ChatSession.objects.get(session_id=session_id)
+        artifact = ConsultationArtifact.objects.create(
+            session=session,
+            convergence_mode=report.convergence_mode,
+            convergence_json=assessment.model_dump(),
+            report_json=report.model_dump(),
+            report_markdown=report.to_markdown(),
+        )
+        return int(artifact.pk)
 
 
 @sync_to_async(thread_sensitive=True)
-def get_session_snapshot(session_id: str) -> dict[str, Any] | None:
-    """Return a clean read-only snapshot of persisted session state and artifacts."""
-    session = ChatSession.objects.filter(session_id=session_id).first()
+def get_session_snapshot(session_id: str, *, owner_key: str) -> dict[str, Any] | None:
+    """Return a clean read-only snapshot ONLY when session_id belongs to owner_key."""
+    if not owner_key:
+        return None
+    session = ChatSession.objects.filter(session_id=session_id, owner_key=owner_key).first()
     if session is None:
         return None
     messages = deserialize_messages(session.messages_json)
@@ -241,27 +334,34 @@ class ConsultationService:
             return _TEST_RETRIEVAL_OVERRIDE
         return KnowledgeRetrievalService()
 
-    async def acquire_turn_session(self, session_id: str, skill_name: str) -> ChatSession:
-        """Acquire both in-process and DB turn locks for session_id."""
-        if session_id in _IN_PROCESS_ACTIVE_SESSIONS:
-            raise SessionBusyError(f"Session {session_id!r} already has an active turn in progress.")
-        _IN_PROCESS_ACTIVE_SESSIONS.add(session_id)
-        try:
-            return await _acquire_session_lock(session_id, skill_name)
-        except Exception:
-            _IN_PROCESS_ACTIVE_SESSIONS.discard(session_id)
-            raise
+    async def acquire_turn_session(
+        self,
+        *,
+        owner_key: str,
+        session_id: str | None = None,
+        skill_name: str = "inquire-tree",
+    ) -> tuple[ChatSession, str]:
+        """Acquire exclusive fenced turn lock for an owned session (or issue a new one)."""
+        session, lock_token = await _acquire_session_lock(
+            owner_key=owner_key,
+            session_id=session_id,
+            skill_name=skill_name,
+        )
+        _IN_PROCESS_ACTIVE_LOCKS[session.session_id] = lock_token
+        return session, lock_token
 
-    async def release_turn_session(self, session_id: str, claimed_at=None) -> None:
+    async def release_turn_session(self, session_id: str, *, lock_token: str) -> None:
         try:
-            await _release_session_lock(session_id, claimed_at=claimed_at)
+            await _release_session_lock(session_id, lock_token=lock_token)
         finally:
-            _IN_PROCESS_ACTIVE_SESSIONS.discard(session_id)
+            if _IN_PROCESS_ACTIVE_LOCKS.get(session_id) == lock_token:
+                _IN_PROCESS_ACTIVE_LOCKS.pop(session_id, None)
 
     async def stream_turn(
         self,
         *,
         session: ChatSession,
+        lock_token: str,
         user_message: str,
         request_convergence: bool = False,
         generate_report: bool = False,
@@ -270,26 +370,48 @@ class ConsultationService:
     ) -> AsyncIterator[bytes]:
         """Execute one full SSE-streamed consultation turn with hard safety & 4-stage boundaries.
 
-        Caller MUST have acquired `session` via `acquire_turn_session()` and this generator ALWAYS
-        releases the session lock in its `finally` block (including on client disconnect).
+        Caller MUST have acquired `(session, lock_token)` via `acquire_turn_session()`.
+        This generator ALWAYS releases `lock_token` in its `finally` block.
         """
         session_id = session.session_id
-        claimed_at = session.processing_started_at
-        try:
-            raw_history = deserialize_messages(session.messages_json)
-            deps = HerbLensDeps(
-                session_id=session_id,
-                skill_name=session.skill_name,
-                skills_dir=self._skills_dir,
-                retrieval_service=self._resolve_retrieval_service(),
-                stage=session.stage,
-                loaded_references=list(session.loaded_references or []),
-                citations_collected=list(session.citations or []),
-                emergency_triggered=session.emergency_triggered,
-                emergency_reason=session.emergency_reason,
-                user_stopped=session.user_stopped,
-            )
+        raw_history = deserialize_messages(session.messages_json)
+        updated_history: list[ModelMessage] = list(raw_history)
+        emergency_persisted_in_turn = False
 
+        deps = HerbLensDeps(
+            session_id=session_id,
+            skill_name=session.skill_name,
+            skills_dir=self._skills_dir,
+            retrieval_service=self._resolve_retrieval_service(),
+            stage=session.stage,
+            loaded_references=list(session.loaded_references or []),
+            citations_collected=list(session.citations or []),
+            emergency_triggered=session.emergency_triggered,
+            emergency_reason=session.emergency_reason,
+            user_stopped=session.user_stopped,
+        )
+
+        async def _persist_emergency_now(reason: str) -> None:
+            nonlocal emergency_persisted_in_turn, updated_history
+            guidance = build_emergency_guidance_text(reason)
+            em_history = _append_synthetic_turn(updated_history, user_message, guidance)
+            await _persist_session_state(
+                session_id,
+                lock_token=lock_token,
+                stage=ConsultationStage.EMERGENCY_INTERRUPTED,
+                messages_json=serialize_messages(em_history),
+                loaded_references=deps.loaded_references,
+                citations=deps.citations_collected,
+                emergency_triggered=True,
+                emergency_reason=reason,
+                user_stopped=deps.user_stopped,
+            )
+            updated_history = em_history
+            emergency_persisted_in_turn = True
+
+        deps.on_emergency_persist = _persist_emergency_now
+
+        try:
             # ------------------------------------------------------------------
             # Hard Gate 1: Independent server-side medical emergency check
             # (Runs BEFORE any model call; cannot be bypassed by prompts/retries)
@@ -302,17 +424,7 @@ class ConsultationService:
                 deps.stage = ConsultationStage.EMERGENCY_INTERRUPTED
 
                 guidance = build_emergency_guidance_text(reason)
-                updated_history = _append_synthetic_turn(raw_history, user_message, guidance)
-                await _persist_session_state(
-                    session_id,
-                    stage=deps.stage,
-                    messages_json=serialize_messages(updated_history),
-                    loaded_references=deps.loaded_references,
-                    citations=deps.citations_collected,
-                    emergency_triggered=True,
-                    emergency_reason=reason,
-                    user_stopped=deps.user_stopped,
-                )
+                await _persist_emergency_now(reason)
                 yield format_sse("status", {"label": "检测到高风险线索，正在切换安全提示……"})
                 yield format_sse("delta", {"text": guidance})
                 yield format_sse(
@@ -331,7 +443,7 @@ class ConsultationService:
                 return
 
             # ------------------------------------------------------------------
-            # Check explicit user stop intent (without requesting a report)
+            # Check explicit user stop / report intent (negations take priority)
             # ------------------------------------------------------------------
             stop_check = check_user_stop_intent(
                 user_message,
@@ -342,6 +454,41 @@ class ConsultationService:
                 request_convergence or generate_report or stop_check.wants_report
             )
             deps.concluding_this_turn = wants_convergence_or_report
+
+            # Already-stopped sessions MUST NOT blindly invoke the inquiry model on casual follow-ups.
+            if deps.stage == ConsultationStage.STOPPED_BY_USER and not wants_convergence_or_report:
+                already_stopped_reply = (
+                    "本次常规问诊已按您的要求停止，不再继续追问。"
+                    "如需基于已采集信息整理阶段性问诊报告，请明确说明“生成报告”；"
+                    "如需重新开始新的问诊，请新建会话。"
+                )
+                updated_history = _append_synthetic_turn(raw_history, user_message, already_stopped_reply)
+                await _persist_session_state(
+                    session_id,
+                    lock_token=lock_token,
+                    stage=ConsultationStage.STOPPED_BY_USER,
+                    messages_json=serialize_messages(updated_history),
+                    loaded_references=deps.loaded_references,
+                    citations=deps.citations_collected,
+                    emergency_triggered=False,
+                    emergency_reason="",
+                    user_stopped=True,
+                )
+                yield format_sse("delta", {"text": already_stopped_reply})
+                yield format_sse(
+                    "done",
+                    {
+                        "session_id": session_id,
+                        "stage": ConsultationStage.STOPPED_BY_USER,
+                        "emergency_triggered": False,
+                        "user_stopped": True,
+                        "artifact_id": None,
+                        "convergence_decision": None,
+                        "citations": deps.citations_collected,
+                        "loaded_references": deps.loaded_references,
+                    },
+                )
+                return
 
             if stop_check.is_stop_request and not wants_convergence_or_report:
                 deps.user_stopped = True
@@ -354,6 +501,7 @@ class ConsultationService:
                 updated_history = _append_synthetic_turn(raw_history, user_message, stop_reply)
                 await _persist_session_state(
                     session_id,
+                    lock_token=lock_token,
                     stage=deps.stage,
                     messages_json=serialize_messages(updated_history),
                     loaded_references=deps.loaded_references,
@@ -379,80 +527,96 @@ class ConsultationService:
                 return
 
             bundle = self._resolve_model_bundle()
+            # Outbound document policy: only allow `authorized_local` fulltext for verified local models.
+            deps.allow_authorized_local_fulltext = not bundle.is_remote_model
 
             # ------------------------------------------------------------------
             # Stage 1 (Opening) / Stage 2 (Dynamic Inquiry) via run_stream_events()
-            # Ensures full tool-call -> execution -> tool-return -> final generation loop.
+            # Skip Stage 2 inquiry model if session is already stopped and user only asked for report.
             # ------------------------------------------------------------------
-            consultation_agent = create_consultation_agent(bundle.consultation_model)
-            async with consultation_agent.run_stream_events(
-                user_message,
-                deps=deps,
-                message_history=raw_history,
-                model_settings=bundle.model_settings,
-            ) as events:
-                async for event in events:
-                    # Explicitly suppress ThinkingPart / ThinkingPartDelta from user output.
-                    if isinstance(event, PartStartEvent):
-                        if isinstance(event.part, ThinkingPart):
-                            continue
-                        if isinstance(event.part, TextPart) and event.part.content:
-                            yield format_sse("delta", {"text": event.part.content})
-                    elif isinstance(event, PartDeltaEvent):
-                        if isinstance(event.delta, ThinkingPartDelta):
-                            continue
-                        if isinstance(event.delta, TextPartDelta) and event.delta.content_delta:
-                            yield format_sse("delta", {"text": event.delta.content_delta})
-                    elif isinstance(event, FunctionToolCallEvent):
-                        yield format_sse("status", {"label": tool_status_label(event.part.tool_name)})
-                    elif isinstance(event, FunctionToolResultEvent):
-                        # Keep raw tool payloads internal to the Agent; never emit to SSE.
-                        pass
-
-                # Preserve FULL unpruned raw history in DB by appending only new_messages()
-                # onto the original raw_history (ProcessHistory only compacts model context!).
-                new_msgs = list(events.new_messages())
-
-            updated_history = [*raw_history, *new_msgs]
-
-            if deps.emergency_triggered:
-                deps.stage = ConsultationStage.EMERGENCY_INTERRUPTED
-            elif deps.user_stopped and not wants_convergence_or_report:
-                deps.stage = ConsultationStage.STOPPED_BY_USER
-            elif deps.stage == ConsultationStage.OPENING:
-                deps.stage = ConsultationStage.DYNAMIC_INQUIRY
-
-            await _persist_session_state(
-                session_id,
-                stage=deps.stage,
-                messages_json=serialize_messages(updated_history),
-                loaded_references=deps.loaded_references,
-                citations=deps.citations_collected,
-                emergency_triggered=deps.emergency_triggered,
-                emergency_reason=deps.emergency_reason,
-                user_stopped=deps.user_stopped or stop_check.is_stop_request,
+            skip_inquiry_for_stopped_report = (
+                deps.stage == ConsultationStage.STOPPED_BY_USER and wants_convergence_or_report
             )
 
-            # Hard Gate 2: Model-triggered emergency interrupt blocks Stage 3 & Stage 4.
-            if deps.emergency_triggered:
-                yield format_sse(
-                    "done",
-                    {
-                        "session_id": session_id,
-                        "stage": deps.stage,
-                        "emergency_triggered": True,
-                        "user_stopped": deps.user_stopped,
-                        "artifact_id": None,
-                        "convergence_decision": None,
-                        "citations": deps.citations_collected,
-                        "loaded_references": deps.loaded_references,
-                    },
+            if not skip_inquiry_for_stopped_report:
+                consultation_agent = create_consultation_agent(bundle.consultation_model)
+                emergency_short_circuited = False
+
+                async with consultation_agent.run_stream_events(
+                    user_message,
+                    deps=deps,
+                    message_history=raw_history,
+                    model_settings=bundle.model_settings,
+                ) as events:
+                    async for event in events:
+                        if isinstance(event, PartStartEvent):
+                            if isinstance(event.part, ThinkingPart):
+                                continue
+                            if isinstance(event.part, TextPart) and event.part.content:
+                                yield format_sse("delta", {"text": event.part.content})
+                        elif isinstance(event, PartDeltaEvent):
+                            if isinstance(event.delta, ThinkingPartDelta):
+                                continue
+                            if isinstance(event.delta, TextPartDelta) and event.delta.content_delta:
+                                yield format_sse("delta", {"text": event.delta.content_delta})
+                        elif isinstance(event, FunctionToolCallEvent):
+                            yield format_sse("status", {"label": tool_status_label(event.part.tool_name)})
+                        elif isinstance(event, FunctionToolResultEvent):
+                            # If the model invoked trigger_emergency_interrupt, the tool ALREADY
+                            # durably persisted emergency state to DB. Immediately terminate the
+                            # routine loop and emit deterministic urgent guidance without relying
+                            # on a second model response that could fail or time out.
+                            if deps.emergency_triggered:
+                                emergency_short_circuited = True
+                                break
+
+                    if not emergency_short_circuited:
+                        new_msgs = list(events.new_messages())
+
+                if emergency_short_circuited or deps.emergency_triggered:
+                    deps.stage = ConsultationStage.EMERGENCY_INTERRUPTED
+                    guidance = build_emergency_guidance_text(deps.emergency_reason)
+                    if not emergency_persisted_in_turn:
+                        await _persist_emergency_now(deps.emergency_reason)
+                    yield format_sse("delta", {"text": guidance})
+                    yield format_sse(
+                        "done",
+                        {
+                            "session_id": session_id,
+                            "stage": deps.stage,
+                            "emergency_triggered": True,
+                            "user_stopped": deps.user_stopped,
+                            "artifact_id": None,
+                            "convergence_decision": None,
+                            "citations": deps.citations_collected,
+                            "loaded_references": deps.loaded_references,
+                        },
+                    )
+                    return
+
+                # Preserve FULL unpruned raw history in DB by appending only new_messages()
+                # onto the original raw_history (ProcessHistory only compacts model context).
+                updated_history = [*raw_history, *new_msgs]
+
+                if deps.user_stopped and not wants_convergence_or_report:
+                    deps.stage = ConsultationStage.STOPPED_BY_USER
+                elif deps.stage == ConsultationStage.OPENING:
+                    deps.stage = ConsultationStage.DYNAMIC_INQUIRY
+
+                await _persist_session_state(
+                    session_id,
+                    lock_token=lock_token,
+                    stage=deps.stage,
+                    messages_json=serialize_messages(updated_history),
+                    loaded_references=deps.loaded_references,
+                    citations=deps.citations_collected,
+                    emergency_triggered=False,
+                    emergency_reason="",
+                    user_stopped=deps.user_stopped or stop_check.is_stop_request,
                 )
-                return
 
             # ------------------------------------------------------------------
             # Stage 3: Independent Convergence Assessment (diagnosis-method.md)
-            # Triggered by user conclusion/report request or agent readiness signal.
             # ------------------------------------------------------------------
             should_run_convergence = bool(
                 wants_convergence_or_report or deps.ready_for_convergence
@@ -462,15 +626,15 @@ class ConsultationService:
 
             if should_run_convergence:
                 yield format_sse("status", {"label": "正在进行专业收束判断……"})
-                clean_transcript = extract_clean_dialogue_transcript(updated_history)
+                dialogue_transcript = extract_dialogue_transcript(updated_history)
                 user_forced_stop = bool(stop_check.is_stop_request or deps.user_stopped or force_report)
 
                 convergence_prompt = (
                     "请依据以上收束判断规范，对本次完整问诊记录执行独立的阶段 3 收束判断。\n\n"
                     f"【是否用户主动要求提前结束/强制收束】：{'是（应按用户主动停止或有限收束保留缺口，不再强行退回追问）' if user_forced_stop else '否（若存在重要且可取得的关键信息缺口，请将 decision 设为 need_more_inquiry 并给出单一补充问句）'}\n\n"
-                    f"【完整脱敏问诊对话记录】\n{clean_transcript}\n\n"
-                    f"【前序已收集专业出处】：{'；'.join(deps.citations_collected) or '暂无'}\n"
-                    "请综合正面证据、反向证据、缺失信息与专业知识依据输出严格校验的 ConvergenceAssessment。"
+                    f"【纯对话问答记录（已剔除内部工具载荷与思考过程）】\n{dialogue_transcript}\n\n"
+                    f"【前序检索命中的候选出处】：{'；'.join(deps.citations_collected) or '无（未查阅到本地已核验专业出处，professional_references 必须为 []）'}\n"
+                    "请综合正面证据、反向证据、缺失信息与实际查阅到的专业知识依据输出严格校验的 ConvergenceAssessment。"
                 )
 
                 convergence_agent = create_convergence_agent(bundle.convergence_model)
@@ -484,17 +648,8 @@ class ConsultationService:
                 if deps.emergency_triggered:
                     deps.stage = ConsultationStage.EMERGENCY_INTERRUPTED
                     guidance = build_emergency_guidance_text(deps.emergency_reason)
-                    updated_history = _append_synthetic_turn(updated_history, "[系统安全复核]", guidance)
-                    await _persist_session_state(
-                        session_id,
-                        stage=deps.stage,
-                        messages_json=serialize_messages(updated_history),
-                        loaded_references=deps.loaded_references,
-                        citations=deps.citations_collected,
-                        emergency_triggered=True,
-                        emergency_reason=deps.emergency_reason,
-                        user_stopped=deps.user_stopped,
-                    )
+                    if not emergency_persisted_in_turn:
+                        await _persist_emergency_now(deps.emergency_reason)
                     yield format_sse("status", {"label": "检测到高风险线索，正在切换安全提示……"})
                     yield format_sse("delta", {"text": "\n\n" + guidance})
                     yield format_sse(
@@ -512,7 +667,11 @@ class ConsultationService:
                     )
                     return
 
-                assessment: ConvergenceAssessment = conv_result.output
+                # Ground Stage 3 references strictly against actually retrieved citations.
+                assessment: ConvergenceAssessment = ground_convergence_assessment(
+                    conv_result.output,
+                    deps.citations_collected,
+                )
                 if (stop_check.is_stop_request or deps.user_stopped) and assessment.convergence_mode == "正常收束":
                     assessment = assessment.model_copy(update={"convergence_mode": "用户主动停止"})
 
@@ -529,6 +688,7 @@ class ConsultationService:
                         ]
                     await _persist_session_state(
                         session_id,
+                        lock_token=lock_token,
                         stage=deps.stage,
                         messages_json=serialize_messages(updated_history),
                         loaded_references=deps.loaded_references,
@@ -556,10 +716,11 @@ class ConsultationService:
                     )
                     return
 
-                # Persist Stage 3 convergence result BEFORE invoking Stage 4 Report Agent.
+                # Persist grounded Stage 3 convergence result BEFORE invoking Stage 4 Report Agent.
                 deps.stage = ConsultationStage.CONVERGENCE
                 await _persist_session_state(
                     session_id,
+                    lock_token=lock_token,
                     stage=deps.stage,
                     messages_json=serialize_messages(updated_history),
                     loaded_references=deps.loaded_references,
@@ -572,8 +733,9 @@ class ConsultationService:
                 )
 
                 # ------------------------------------------------------------------
-                # Stage 4: Independent Structured Report Generation (report-template.md)
-                # Formats completed Stage 3 ConvergenceAssessment WITHOUT re-diagnosing.
+                # Stage 4: Independent Structured Report Presentation (report-template.md)
+                # ReportAgent generates ONLY Modules 1–5 narrative fields; Modules 6–7
+                # are deterministically inherited from the grounded Stage 3 assessment.
                 # ------------------------------------------------------------------
                 should_generate_report = bool(
                     generate_report or stop_check.wants_report or not request_convergence
@@ -581,12 +743,11 @@ class ConsultationService:
                 if should_generate_report and not deps.emergency_triggered:
                     yield format_sse("status", {"label": "正在整理问诊报告……"})
                     report_prompt = (
-                        "请严格依据以下【完整脱敏问诊记录】与【已完成的阶段 3 收束判断结果】生成七模块 ConsultationReport。\n"
-                        "严禁重新诊断、严禁编造未取得四诊信息、严禁改写不确定性。\n\n"
-                        f"【完整脱敏问诊对话记录】\n{clean_transcript}\n\n"
-                        "【已完成的阶段 3 收束判断（ConvergenceAssessment JSON）】\n"
-                        f"{json.dumps(assessment.model_dump(), ensure_ascii=False, indent=2)}\n\n"
-                        f"【本会话实际收集的专业出处】：{'；'.join(deps.citations_collected) or '无已查阅本地来源'}\n"
+                        "请严格依据以下【纯对话问答记录】整理面向用户的事实记录栏目（ReportNarrativeFields：一～五及安全提示）。\n"
+                        "第六、七模块（问诊小结、收束情况、证候倾向、专业依据与判断局限）将由服务端直接复用下方已校验的阶段 3 结果，你不需要也不得重新诊断。\n\n"
+                        f"【纯对话问答记录（已剔除内部工具载荷与思考过程）】\n{dialogue_transcript}\n\n"
+                        "【参考：已校验的阶段 3 收束关键事实与缺失项】\n"
+                        f"{json.dumps({'key_facts': assessment.key_facts, 'pending_items': assessment.pending_items, 'unresolved_contradictions': assessment.unresolved_contradictions}, ensure_ascii=False, indent=2)}\n"
                     )
                     report_agent = create_report_agent(bundle.report_model)
                     report_result = await report_agent.run(
@@ -594,52 +755,33 @@ class ConsultationService:
                         deps=deps,
                         model_settings=bundle.model_settings,
                     )
-                    report: ConsultationReport = report_result.output
+                    narrative: ReportNarrativeFields = report_result.output
+                    report = ConsultationReport.assemble_from_stage3(
+                        assessment=assessment,
+                        narrative=narrative,
+                    )
 
-                    # Enforce Stage 4 -> Stage 3 consistency: Report Agent formats Stage 3 results
-                    # and must never upgrade Stage 3's convergence_mode or drop verified references.
-                    updates: dict[str, Any] = {}
-                    if report.convergence_mode != assessment.convergence_mode:
-                        updates["convergence_mode"] = assessment.convergence_mode
-                    if (
-                        assessment.professional_references
-                        and not report.syndrome_analysis.professional_references
-                    ):
-                        updates["syndrome_analysis"] = report.syndrome_analysis.model_copy(
-                            update={"professional_references": list(assessment.professional_references)}
-                        )
-                    if updates:
-                        report = report.model_copy(update=updates)
-
-                    # Defense in depth: ensure no artifact is ever persisted if emergency flipped.
-                    if not deps.emergency_triggered:
-                        artifact_id = await _save_consultation_artifact(
-                            session_id,
-                            assessment=assessment,
-                            report=report,
-                        )
-                        deps.stage = ConsultationStage.REPORT_GENERATED
-                        await _persist_session_state(
-                            session_id,
-                            stage=deps.stage,
-                            messages_json=serialize_messages(updated_history),
-                            loaded_references=deps.loaded_references,
-                            citations=deps.citations_collected,
-                            emergency_triggered=False,
-                            emergency_reason="",
-                            user_stopped=deps.user_stopped or stop_check.is_stop_request,
-                            convergence_json=assessment.model_dump(),
-                            update_convergence=True,
-                        )
-                        yield format_sse(
-                            "report",
-                            {
-                                "artifact_id": artifact_id,
-                                "convergence_assessment": assessment.model_dump(),
-                                "report": report.model_dump(),
-                                "report_markdown": report.to_markdown(),
-                            },
-                        )
+                    # Atomically verify lock_token + non-emergency, create artifact, and mark stage.
+                    artifact_id = await _save_artifact_and_mark_report_generated(
+                        session_id,
+                        lock_token=lock_token,
+                        messages_json=serialize_messages(updated_history),
+                        loaded_references=deps.loaded_references,
+                        citations=deps.citations_collected,
+                        user_stopped=deps.user_stopped or stop_check.is_stop_request,
+                        assessment=assessment,
+                        report=report,
+                    )
+                    deps.stage = ConsultationStage.REPORT_GENERATED
+                    yield format_sse(
+                        "report",
+                        {
+                            "artifact_id": artifact_id,
+                            "convergence_assessment": assessment.model_dump(),
+                            "report": report.model_dump(),
+                            "report_markdown": report.to_markdown(),
+                        },
+                    )
 
             yield format_sse(
                 "done",
@@ -655,9 +797,35 @@ class ConsultationService:
                 },
             )
         except asyncio.CancelledError:
-            # Client disconnected mid-stream; release lock cleanly in finally and re-raise.
+            # Emergency state (if triggered in tool) was ALREADY durably persisted inside tool call.
             raise
         except Exception as exc:
-            yield format_sse("error", sanitize_error_for_client(exc))
+            # If emergency interrupt already fired before a subsequent model failure/timeout,
+            # NEVER lose the interrupt or mask it as a generic error: guarantee urgent guidance!
+            if deps.emergency_triggered and not isinstance(exc, SessionLockLostError):
+                deps.stage = ConsultationStage.EMERGENCY_INTERRUPTED
+                guidance = build_emergency_guidance_text(deps.emergency_reason)
+                if not emergency_persisted_in_turn:
+                    try:
+                        await _persist_emergency_now(deps.emergency_reason)
+                    except Exception:
+                        pass
+                yield format_sse("status", {"label": "检测到高风险线索，正在切换安全提示……"})
+                yield format_sse("delta", {"text": guidance})
+                yield format_sse(
+                    "done",
+                    {
+                        "session_id": session_id,
+                        "stage": ConsultationStage.EMERGENCY_INTERRUPTED,
+                        "emergency_triggered": True,
+                        "user_stopped": deps.user_stopped,
+                        "artifact_id": None,
+                        "convergence_decision": None,
+                        "citations": deps.citations_collected,
+                        "loaded_references": deps.loaded_references,
+                    },
+                )
+            else:
+                yield format_sse("error", sanitize_error_for_client(exc))
         finally:
-            await self.release_turn_session(session_id, claimed_at=claimed_at)
+            await self.release_turn_session(session_id, lock_token=lock_token)

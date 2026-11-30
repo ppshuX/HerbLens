@@ -8,7 +8,7 @@ from agent_runtime.dependencies import ConsultationStage
 
 
 class ChatSession(models.Model):
-    """Persistent multi-turn Agent Runtime session with optimistic concurrency guard."""
+    """Persistent multi-turn Agent Runtime session with owner binding and fencing lock."""
 
     class Stage(models.TextChoices):
         OPENING = ConsultationStage.OPENING, "阶段 1：开场"
@@ -19,6 +19,8 @@ class ChatSession(models.Model):
         EMERGENCY_INTERRUPTED = ConsultationStage.EMERGENCY_INTERRUPTED, "急危重安全中断"
 
     session_id = models.SlugField(max_length=100, unique=True)
+    # Binds each session to an authenticated Django user ("user:<pk>") or browser session ("anon:<key>").
+    owner_key = models.CharField(max_length=128, db_index=True, default="")
     skill_name = models.CharField(max_length=64, default="inquire-tree")
     stage = models.CharField(max_length=32, choices=Stage.choices, default=Stage.OPENING)
 
@@ -34,10 +36,11 @@ class ChatSession(models.Model):
     emergency_reason = models.CharField(max_length=500, blank=True)
     user_stopped = models.BooleanField(default=False)
 
-    # Concurrency & optimistic update protection for same-session requests.
+    # Concurrency & fencing-token protection for same-session writes and artifact creation.
     version = models.PositiveIntegerField(default=0)
     is_processing = models.BooleanField(default=False)
     processing_started_at = models.DateTimeField(null=True, blank=True)
+    lock_token = models.CharField(max_length=64, blank=True, default="")
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
