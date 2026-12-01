@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { TraceCall } from "../types";
 import { candidateOutcomeLabel, formatMs, formatTime, phaseLabel, shortHash, toolLabel } from "../labels";
+import MdText from "./MdText.vue";
 
 const props = defineProps<{ call: TraceCall; index: number }>();
 
@@ -98,7 +99,7 @@ const sortedCandidates = computed(() =>
         <div v-if="hit.source_labels.length" class="small muted">出处：{{ hit.source_labels.join("；") }}</div>
         <details>
           <summary>交给模型的摘录（{{ hit.excerpt.length }} 字，正文共 {{ hit.content_chars ?? "?" }} 字）</summary>
-          <div class="excerpt">{{ hit.excerpt }}</div>
+          <div class="excerpt"><MdText :text="hit.excerpt" /></div>
         </details>
       </div>
     </template>

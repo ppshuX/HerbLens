@@ -15,9 +15,11 @@ import {
   phaseLabel,
   restoreLabel,
   shortHash,
+  toolLabel,
 } from "../labels";
 import TraceCallCard from "../components/TraceCallCard.vue";
 import TraceFindings from "../components/TraceFindings.vue";
+import StackBar, { type BarSegment } from "../components/StackBar.vue";
 
 const list = ref<TraceListResponse | null>(null);
 const listError = ref("");
@@ -92,6 +94,23 @@ function signalLabel(code: string): string {
 
 const bundle = computed(() => detail.value?.bundle ?? null);
 const outcome = computed(() => bundle.value?.outcome ?? null);
+
+const totalLatency = computed(() => (bundle.value?.calls ?? []).reduce((acc, c) => acc + (c.latency_ms || 0), 0));
+const callSegments = computed<BarSegment[]>(() =>
+  (bundle.value?.calls ?? []).map((c, i) => {
+    const label = `#${i + 1} ${toolLabel(c.tool)}`;
+    return {
+      label,
+      value: Math.max(0, c.latency_ms || 0),
+      tone: c.tool === "search_shared_knowledge" ? "herb" : c.tool === "get_knowledge" ? "amber" : "muted",
+      display: formatMs(c.latency_ms),
+      hint: `${label} · ${formatMs(c.latency_ms)} · 命中 ${c.hits?.length ?? 0} 条 · 交给模型 ${c.delivered.chars} 字`,
+    };
+  }),
+);
+const evidenceIssueCount = computed(
+  () => (detail.value?.evidence ?? []).filter((e) => e.restore === "unrecoverable" || e.current !== "same").length,
+);
 
 onMounted(() => {
   window.addEventListener("hashchange", onHashChange);
@@ -179,6 +198,14 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
             <span class="chip" :class="bundle.data_class === 'real' ? 'chip--amber' : ''">{{ dataClassLabel(bundle.data_class) }}</span>
           </div>
           <div class="panel__body stack">
+            <div class="row">
+              <span v-if="outcome" class="chip chip--herb">{{ decisionLabel(outcome.decision) }} · {{ outcome.convergence_mode }}</span>
+              <span v-if="outcome" class="chip" :class="outcome.grounded_references.length ? '' : 'chip--danger'">
+                引用 {{ outcome.grounded_references.length }} 通过 · {{ outcome.dropped_references.length }} 剔除
+              </span>
+              <span class="chip" :class="detail.signals.length ? 'chip--amber' : ''">可疑信号 {{ detail.signals.length }}</span>
+              <span class="chip">{{ bundle.calls.length }} 次调用 · 累计 {{ formatMs(totalLatency) }}</span>
+            </div>
             <dl class="kv">
               <dt>开始时间</dt>
               <dd>{{ formatTime(bundle.started_at) }}</dd>
@@ -244,9 +271,12 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
             <div>
               <div class="section-title">通过校验的引用（{{ outcome.grounded_references.length }}）</div>
               <div v-if="!outcome.grounded_references.length" class="chip chip--danger">没有通过校验的专业出处</div>
-              <ul v-else class="small" style="margin: 0; padding-left: 18px">
-                <li v-for="r in outcome.grounded_references" :key="r">{{ r }}</li>
-              </ul>
+              <details v-else>
+                <summary>完整出处标签（与各次调用新增的出处一致）</summary>
+                <ul class="small" style="margin: 6px 0 0; padding-left: 18px">
+                  <li v-for="r in outcome.grounded_references" :key="r">{{ r }}</li>
+                </ul>
+              </details>
               <div class="small muted">通过校验只说明出处被检索到过，不说明它支持结论。</div>
             </div>
             <div v-if="outcome.dropped_references.length">
@@ -258,17 +288,19 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
                 被剔除的引用是模型自由文本，可能复述证候或患者信息，真实记录只保留长度与提及的已知文献编号。
               </div>
             </div>
-            <div v-if="outcome.candidate_directions.length">
-              <div class="section-title">候选方向</div>
-              <table class="tbl">
+            <details v-if="outcome.candidate_directions.length">
+              <summary>
+                候选方向 {{ outcome.candidate_directions.length }} 个<template v-if="bundle.data_class === 'real'">（真实记录不保存名称）</template>
+              </summary>
+              <table class="tbl" style="margin-top: 6px">
                 <tbody>
                   <tr v-for="(d, i) in outcome.candidate_directions" :key="i">
-                    <td>{{ d.name ?? "（真实记录不保存名称）" }}</td>
+                    <td>{{ d.name ?? "—" }}</td>
                     <td>{{ d.tendency_level }}</td>
                   </tr>
                 </tbody>
               </table>
-            </div>
+            </details>
           </div>
         </div>
 
@@ -279,6 +311,10 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
           </div>
           <div class="panel__body stack">
             <div v-if="!bundle.calls.length" class="muted small">本轮没有知识工具调用。</div>
+            <template v-else>
+              <StackBar :segments="callSegments" />
+              <div class="small muted">段宽为各次调用的耗时占比；绿=检索，黄=读取条目正文，灰=读取文献信息。悬停查看命中数与交付字数。</div>
+            </template>
             <TraceCallCard v-for="(call, i) in bundle.calls" :key="call.event_id" :call="call" :index="i" />
           </div>
         </div>
@@ -289,7 +325,11 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
             <span class="muted small">对比记录中的指纹与当前知识库，避免用修改后的内容冒充当时证据</span>
           </div>
           <div class="panel__body">
-            <table class="tbl">
+            <details :open="evidenceIssueCount > 0">
+              <summary>
+                逐项比对 {{ detail.evidence.length }} 项<template v-if="evidenceIssueCount">，{{ evidenceIssueCount }} 项需复核</template>
+              </summary>
+            <table class="tbl" style="margin-top: 8px">
               <thead>
                 <tr>
                   <th>阶段</th>
@@ -317,6 +357,7 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", onHashChange));
                 </tr>
               </tbody>
             </table>
+            </details>
           </div>
         </div>
 

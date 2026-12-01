@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import type { CompareResponse, RunSummary } from "../types";
 import { categoryLabel, changeLabel, pointStatusLabel, shortHash, verdictClass, verdictLabel } from "../labels";
+import StackBar, { type BarSegment } from "./StackBar.vue";
 
 const props = defineProps<{ data: CompareResponse }>();
 const showUnchanged = ref(false);
@@ -9,6 +10,14 @@ const showUnchanged = ref(false);
 const visibleCases = computed(() =>
   props.data.cases.filter((c) => showUnchanged.value || c.change !== "unchanged" || c.hits_changed || c.excerpt_changed.length),
 );
+
+const changeSegments = computed<BarSegment[]>(() => [
+  { label: "改善", value: props.data.counts.improved, tone: "herb" },
+  { label: "退化", value: props.data.counts.regressed, tone: "danger" },
+  { label: "不变", value: props.data.counts.unchanged, tone: "muted" },
+  { label: "新增", value: props.data.counts.added, tone: "amber" },
+  { label: "移除", value: props.data.counts.removed, tone: "amber" },
+]);
 
 function dist(s: RunSummary | null): string {
   if (!s) return "—";
@@ -58,6 +67,7 @@ function envValue(v: unknown): string {
       <span v-if="data.counts.removed" class="chip">移除 {{ data.counts.removed }}</span>
       <span v-if="data.counts.error" class="chip chip--amber">含异常 {{ data.counts.error }}</span>
     </div>
+    <StackBar :segments="changeSegments" :legend="false" />
     <div v-for="w in data.warnings" :key="w" class="notice notice--amber">{{ w }}</div>
     <table v-if="Object.keys(data.environment_diff).length" class="tbl">
       <thead>

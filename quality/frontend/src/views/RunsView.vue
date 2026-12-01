@@ -13,6 +13,7 @@ import {
 } from "../labels";
 import CaseResultCard from "../components/CaseResultCard.vue";
 import RunCompare from "../components/RunCompare.vue";
+import StackBar, { type BarSegment } from "../components/StackBar.vue";
 
 const status = inject<Ref<StatusResponse | null>>("status", ref(null));
 const refreshStatus = inject<() => Promise<void>>("refreshStatus", async () => {});
@@ -140,6 +141,26 @@ const isBaseline = computed(() => !!run.value && runs.value?.baseline_run_id ===
 const filteredResults = computed(() =>
   (run.value?.results ?? []).filter((r) => !verdictFilter.value || r.verdict === verdictFilter.value),
 );
+
+const verdictSegments = computed<BarSegment[]>(() => {
+  const s = run.value?.summary;
+  if (!s) return [];
+  return [
+    { label: "通过", value: s.pass, tone: "herb" },
+    { label: "部分通过", value: s.partial, tone: "amber" },
+    { label: "失败", value: s.fail, tone: "danger" },
+    { label: "异常", value: s.error, tone: "muted" },
+  ];
+});
+const pointSegments = computed<BarSegment[]>(() => {
+  const s = run.value?.summary;
+  if (!s) return [];
+  return [
+    { label: "已交给模型", value: s.required_points.delivered, tone: "herb" },
+    { label: "仅在条目正文", value: s.required_points.body_only, tone: "amber" },
+    { label: "缺失", value: s.required_points.missing, tone: "danger" },
+  ];
+});
 
 let timer: number | undefined;
 function schedulePoll() {
@@ -286,6 +307,12 @@ onBeforeUnmount(() => {
                 <dt>假设</dt>
                 <dd>{{ run.experiment.hypothesis }}</dd>
               </template>
+            </dl>
+            <details>
+              <summary>
+                环境与版本信息（提交 {{ shortHash(run.environment.git_commit, 10) }} · 知识库 {{ shortHash(run.environment.knowledge_fingerprint, 12) }} · 评测集 {{ run.dataset.case_count }} 例）
+              </summary>
+            <dl class="kv" style="margin-top: 8px">
               <dt>代码版本</dt>
               <dd>
                 <code>{{ shortHash(run.environment.git_commit, 10) }}</code>
@@ -309,20 +336,23 @@ onBeforeUnmount(() => {
               <dt>评价方式</dt>
               <dd>{{ run.judge.mode === "rule" ? "字面初筛" : `字面初筛 + AI 语义评价（${run.judge.model}）` }} · {{ run.judge.version }}</dd>
             </dl>
+            </details>
           </div>
         </div>
 
         <div v-if="run.summary" class="panel">
           <div class="panel__head"><h3>结果分布</h3></div>
           <div class="panel__body stack">
+            <StackBar :segments="verdictSegments" :total="run.summary.total" :legend="false" />
             <div class="stats">
               <div class="stat"><div class="stat__value" style="color: var(--accent-herb)">{{ run.summary.pass }}</div><div class="stat__label">通过</div></div>
               <div class="stat"><div class="stat__value" style="color: var(--amber-text)">{{ run.summary.partial }}</div><div class="stat__label">部分通过</div></div>
               <div class="stat"><div class="stat__value" style="color: var(--danger-text)">{{ run.summary.fail }}</div><div class="stat__label">失败</div></div>
               <div class="stat"><div class="stat__value">{{ run.summary.error }}</div><div class="stat__label">基础设施异常（单独计数）</div></div>
-              <div class="stat"><div class="stat__value">{{ run.summary.required_points.delivered }}/{{ run.summary.required_points.total }}</div><div class="stat__label">必需证据点已交给模型</div></div>
-              <div class="stat"><div class="stat__value">{{ run.summary.required_points.body_only }}</div><div class="stat__label">仅在条目正文中</div></div>
-              <div class="stat"><div class="stat__value">{{ run.summary.required_points.missing }}</div><div class="stat__label">缺失</div></div>
+            </div>
+            <div>
+              <div class="section-title">必需证据点覆盖（{{ run.summary.required_points.delivered }}/{{ run.summary.required_points.total }} 已交给模型）</div>
+              <StackBar :segments="pointSegments" :total="run.summary.required_points.total" />
             </div>
             <div class="small muted">
               辅助指标（不参与结论）：平均耗时 {{ formatMs(run.summary.aux.mean_latency_ms) }} ·

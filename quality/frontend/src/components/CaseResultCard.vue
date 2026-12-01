@@ -11,6 +11,7 @@ import {
   verdictClass,
   verdictLabel,
 } from "../labels";
+import MdText from "./MdText.vue";
 
 const props = defineProps<{ result: CaseResult }>();
 const open = ref(false);
@@ -91,7 +92,7 @@ const deliveredCount = computed(() => required.value.filter((p) => p.status === 
             <td class="small">
               <div v-if="p.source"><code>{{ p.source }}</code></div>
               <div v-if="p.ai_quote && p.ai_verified" class="muted">AI 引用：“{{ p.ai_quote }}”</div>
-              <div v-if="p.ai_reason" class="muted">AI 理由：{{ p.ai_reason }}</div>
+              <div v-if="p.ai_reason" class="muted">AI 理由：<MdText :text="p.ai_reason" inline /></div>
               <div v-if="p.rule_phrase" class="muted">字面命中：“{{ p.rule_phrase }}”</div>
               <div v-if="p.missing_reason && p.status === 'missing'" class="muted">{{ missingReasonLabel(p.missing_reason) }}</div>
             </td>
@@ -111,7 +112,7 @@ const deliveredCount = computed(() => required.value.filter((p) => p.status === 
           </div>
           <details>
             <summary>摘录 {{ h.excerpt_chars }} 字 / 正文 {{ h.content_chars }} 字</summary>
-            <div class="excerpt">{{ h.excerpt }}</div>
+            <div class="excerpt"><MdText :text="h.excerpt" /></div>
           </details>
         </div>
       </div>
