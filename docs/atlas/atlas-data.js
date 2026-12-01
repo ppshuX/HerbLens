@@ -440,8 +440,8 @@ window.ATLAS_DATA = {
       kind: "quality-arch",
       layerTag: "独立系统 · Quality Engineering",
       tabNote: "双系统边界 · 人工数据飞轮",
-      statusLabel: "分支待合入",
-      stageBadge: "Quality v0.1 · feat/quality-engineering（483c229，待合入）",
+      statusLabel: "源码同步",
+      stageBadge: "源码同步 · Quality v0.1（已合入 master · quality/）",
       isLive: true,
       desc: "独立于 HerbLens 产品的本地检索质量工程系统（quality/）：不导入产品代码、不访问产品库、不修改知识库，仅通过离线 JSONL 与受限回环 HTTP 形成人工把关的 RAG 质量改进闭环。",
       cases: {},
@@ -626,7 +626,7 @@ window.ATLAS_DATA = {
       metrics: "候选评价维度：答案正确性 · 引用真实率与原文支持率 · 恰当拒答率 · 外部检索触发率 · 响应时延与成本",
       evidenceLedger: [
         { tag: "工程原型就绪", title: "Shared Knowledge 4 表元数据 + 痞满 4 篇试点 + 防外发门禁", note: "45 项自动化测试覆盖检索、受限全文锁定与防虚构边界；外部白名单补证待 RQ2 实验" },
-        { tag: "质量基线就绪", title: "Quality v0.1 检索观测与初始基线（分支 feat/quality-engineering 待合入）", note: "20 个合成案例字面初筛通过 15 / 部分通过 5 / 失败 0（必需证据点 29/36 已交给模型、7 个仅在正文）；案例待人工逐条审核，不代表系统整体准确率" },
+        { tag: "质量基线就绪", title: "Quality v0.1 检索观测与初始基线（已合入 master）", note: "20 个合成案例字面初筛通过 15 / 部分通过 5 / 失败 0（必需证据点 29/36 已交给模型、7 个仅在正文）；案例待人工逐条审核，不代表系统整体准确率" },
         { tag: "文献检索起点", title: "claim-level citation / adaptive retrieval / medical RAG", note: "明确学术基线与差异化位置，不提前宣称算法首创" },
         { tag: "首批待产出", title: "1 条精确定位原文的知识问答正例 + 1 条原文不支持反例", note: "核验许可与位置后归档至 docs/research.md" }
       ],
@@ -801,7 +801,7 @@ window.ATLAS_DATA = {
      ========================================================================= */
   qualityArch: {
     title: "HerbLens Quality · 检索质量工程与人工数据飞轮",
-    subtitle: "展示 HerbLens 产品系统与独立 Quality 系统的隔离边界、受控数据通道、9 步人工把关飞轮及当前初始基线（基于 feat/quality-engineering 提交 483c229 实码梳理）。",
+    subtitle: "展示 HerbLens 产品系统与独立 Quality 系统的隔离边界、受控数据通道、9 步人工把关飞轮及当前初始基线（已合入 master · quality/）。",
     systems: {
       hl_runtime: {
         id: "hl_runtime", path: "backend/agent_runtime/conversation_service.py", title: "HerbLens · 正式会话 Agent 与共享 RAG", layer: "产品系统 · HerbLens",
@@ -892,8 +892,8 @@ window.ATLAS_DATA = {
       }
     },
     baseline: {
-      branch: "feat/quality-engineering",
-      commit: "483c229",
+      branch: "master",
+      commit: "6033283",
       baselineCommit: "7bfbec4 / bce5133",
       kbFingerprint: "d4ee4cfda5915d30",
       datasetId: "stage3-evidence",

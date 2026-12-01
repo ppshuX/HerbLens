@@ -2393,7 +2393,7 @@
           <p class="qe-finding-note">${esc(b.findingNote)}</p>
 
           <div class="it-dep-pills">
-            <span class="it-dep-pill mono">分支 ${esc(b.branch)} (${esc(b.commit)})</span>
+            <span class="it-dep-pill mono">已合入 ${esc(b.branch)} (${esc(b.commit)})</span>
             <span class="it-dep-pill mono">知识库指纹 ${esc(b.kbFingerprint)}</span>
             <span class="it-dep-pill mono">测试：${esc(b.tests)}</span>
           </div>
@@ -2406,7 +2406,7 @@
           </div>
 
           <div class="qe-stage-group">
-            <div class="qe-stage-title done"><span class="it-live-dot" aria-hidden="true"></span>已实现（Quality v0.1 · 独立分支待合入）</div>
+            <div class="qe-stage-title done"><span class="it-live-dot" aria-hidden="true"></span>已实现（Quality v0.1 · 已合入 master）</div>
             <ul class="qe-roadmap-list">
               ${rm.done.map((x) => `<li>${esc(x)}</li>`).join("")}
             </ul>
@@ -2443,7 +2443,7 @@
       <section id="quality-engineering-arch" class="it-section" aria-label="HerbLens Quality 检索质量工程架构">
         <div class="it-skill-bar">
           <div class="it-skill-meta">
-            <span class="mono" style="font-size:11px;color:var(--ink-muted);">独立本地系统（未合入 master）：</span>
+            <span class="mono" style="font-size:11px;color:var(--ink-muted);">独立本地系统（已合入 master）：</span>
             <span class="it-active-skill">
               <span class="it-live-dot" aria-hidden="true"></span>
               <strong>Quality v0.1 · 双系统边界 · 人工数据飞轮 · 初始基线</strong>
