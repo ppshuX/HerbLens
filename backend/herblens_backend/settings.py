@@ -84,6 +84,16 @@ MEDIA_ROOT = BASE_DIR / "media"
 KNOWLEDGE_CURATED_DIR = REPO_ROOT / "knowledge" / "curated"
 SKILLS_DIR = REPO_ROOT / "skills"
 
+# Local retrieval traces for the Quality workbench (docs/quality-engineering.md). Recording follows
+# DEBUG and HERBLENS_RETRIEVAL_TRACE=0 turns it off. Declare HERBLENS_TRACE_DATA_CLASS=synthetic only
+# when the environment holds simulated data; query text is recorded only in that case.
+RETRIEVAL_TRACE = os.environ.get("HERBLENS_RETRIEVAL_TRACE", "")
+RETRIEVAL_TRACE_DIR = Path(os.environ.get("HERBLENS_RETRIEVAL_TRACE_DIR") or BASE_DIR / "var" / "retrieval-traces")
+RETRIEVAL_TRACE_RETENTION_DAYS = 30
+RETRIEVAL_TRACE_DATA_CLASS = os.environ.get("HERBLENS_TRACE_DATA_CLASS", "real")
+# Internal Quality API answers 404 unless DEBUG is on and this token is set.
+QUALITY_API_TOKEN = os.environ.get("HERBLENS_QUALITY_API_TOKEN", "")
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGGING = {

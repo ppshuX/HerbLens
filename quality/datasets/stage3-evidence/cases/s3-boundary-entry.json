@@ -1,0 +1,44 @@
+{
+  "case_id": "s3-boundary-entry",
+  "title": "“饭后胃胀”不能直接等同于痞满",
+  "category": "disease_boundary",
+  "case_type": "boundary",
+  "expectation": "evidence",
+  "request": {
+    "query": "饭后胃胀 能否等同 痞满",
+    "topics": null,
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-overview-safety"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "not-equal",
+      "description": "不能将上腹不适、饭后胃胀、餐后饱胀未经核实直接等同于中医痞满病",
+      "phrases": [
+        "未经核实直接等同于中医痞满病"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "organic",
+      "description": "慢性胃炎、胆囊炎、胃轻瘫及上消化道肿瘤等器质性疾病亦可出现类似痞满的表现",
+      "phrases": [
+        "亦可出现类似痞满的表现"
+      ],
+      "required": false
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}

@@ -48,6 +48,11 @@ class HerbLensDeps:
     evidence_records: list[dict[str, Any]] = field(default_factory=list)
     tool_audit_log: list[dict[str, Any]] = field(default_factory=list)
 
+    # Retrieval trace context for the Quality workbench; an empty trace_id records nothing.
+    trace_id: str = ""
+    trace_phase: str = ""
+    consultation_seq: int = 0
+
     # Safe default: never transmit `authorized_local` document fulltext to remote LLM providers.
     allow_authorized_local_fulltext: bool = False
     on_local_fulltext_read: Callable[[], None] | None = field(default=None, repr=False)

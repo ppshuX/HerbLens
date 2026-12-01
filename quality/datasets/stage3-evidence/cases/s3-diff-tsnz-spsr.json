@@ -1,0 +1,65 @@
+{
+  "case_id": "s3-diff-tsnz-spsr",
+  "title": "痰湿内阻与脾胃湿热的鉴别线索",
+  "category": "differentiation",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "痰湿内阻 脾胃湿热 鉴别",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-diff-pairs",
+    "kn-piman-s1-syndromes"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "same-main",
+      "description": "两者在 S1 中主症完全一致，仅靠主诉无法区分",
+      "phrases": [
+        "两者主症完全一致"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "tsnz-clues",
+      "description": "偏痰湿内阻：口淡不渴、小便不利或胃中振水音、身重肢倦",
+      "phrases": [
+        "口淡不渴、小便不利或胃中振水音",
+        "口淡不渴；④小便不利，或胃中振水音"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "spsr-clues",
+      "description": "偏脾胃湿热：烧心反酸、口干不渴或口苦、大便黏滞不爽",
+      "phrases": [
+        "烧心反酸、口干不渴或口苦、大便黏滞不爽",
+        "口干不渴或口苦；④大便黏滞不爽"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "online-limit",
+      "description": "缺舌脉时需核实口味渴感、二便与烧心反酸，仍不足时明示难以单凭问诊可靠区分",
+      "phrases": [
+        "难以单凭问诊可靠区分"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": "取材于 HerbLens Case A 的阶段 2 检索请求。"
+}

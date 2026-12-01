@@ -250,14 +250,11 @@ class MvpKeywordBackend(RetrievalBackend):
         limit = max(1, min(int(limit), 20))
 
         # Tiered indexing gate: exclude unverified/draft/not_indexed by default.
-        qs = (
-            KnowledgeEntry.objects.filter(
-                review_status__in=ELIGIBLE_REVIEW_STATUSES,
-                index_status__in=ELIGIBLE_INDEX_STATUSES,
-            )
-            .prefetch_related("topics", "source_links__document")
-            .distinct()
+        eligible_qs = KnowledgeEntry.objects.filter(
+            review_status__in=ELIGIBLE_REVIEW_STATUSES,
+            index_status__in=ELIGIBLE_INDEX_STATUSES,
         )
+        qs = eligible_qs.prefetch_related("topics", "source_links__document").distinct()
 
         filtered_topic_slugs = resolve_topic_filter_slugs(topics)
         if filtered_topic_slugs:
@@ -273,6 +270,26 @@ class MvpKeywordBackend(RetrievalBackend):
         candidates = list(qs)
         domain_terms, generic_terms = extract_query_terms(query)
 
+        # Diagnostics for quality tooling: which eligible entries the filters removed, and the
+        # score and outcome of every candidate (hit, cut by limit, or gated with a reason).
+        filters_applied = bool(
+            filtered_topic_slugs or filters.get("entry_type") or filters.get("review_status") or filters.get("doc_id")
+        )
+        excluded_by_filters: list[str] = []
+        if filters_applied:
+            candidate_ids = {entry.entry_id for entry in candidates}
+            excluded_by_filters = sorted(
+                set(eligible_qs.values_list("entry_id", flat=True)) - candidate_ids
+            )
+        candidate_records: list[dict[str, Any]] = []
+        passed_records: dict[str, dict[str, Any]] = {}
+        diagnostics: dict[str, Any] = {
+            "domain_terms": domain_terms,
+            "generic_terms": generic_terms,
+            "excluded_by_filters": excluded_by_filters,
+            "candidates": candidate_records,
+        }
+
         if not candidates:
             return RetrievalResult(
                 query=query,
@@ -282,6 +299,7 @@ class MvpKeywordBackend(RetrievalBackend):
                 backend_name=self.name,
                 sufficient_local_hits=False,
                 empty_reason="本地共享知识库中暂无符合主题或过滤条件的已核验条目。",
+                diagnostics=diagnostics,
             )
 
         scored_hits: list[KnowledgeHit] = []
@@ -291,6 +309,9 @@ class MvpKeywordBackend(RetrievalBackend):
             try:
                 md_doc = load_entry_markdown(entry)
             except FileNotFoundError:
+                candidate_records.append(
+                    {"knowledge_id": entry.entry_id, "score": None, "outcome": "missing_file", "matched_terms": []}
+                )
                 continue
 
             topic_slugs = [t.slug for t in entry.topics.all()]
@@ -348,18 +369,31 @@ class MvpKeywordBackend(RetrievalBackend):
                     score += 0.4
                     matched_generic.append(term)
 
+            matched_all = matched_domain + matched_generic
+            record: dict[str, Any] = {
+                "knowledge_id": entry.entry_id,
+                "score": round(score, 3),
+                "outcome": "",
+                "matched_terms": matched_all,
+            }
+            candidate_records.append(record)
+
             # Domain-term + relevance gating prevents unrelated complaints (e.g. 不寐/入睡困难)
             # from false-matching 痞满 entries via a single stray generic 2-gram (e.g. "困难" in "吞咽困难").
             if domain_terms and not matched_domain:
+                record["outcome"] = "gated_no_domain_match"
                 continue
             if domain_terms and not filtered_topic_slugs:
                 domain_coverage = len(matched_domain) / max(1, len(domain_terms))
                 strong_body_match = matched_long_domain and score >= 4.0
                 if not matched_in_metadata and not strong_body_match and domain_coverage < 0.25:
+                    record["outcome"] = "gated_low_relevance"
                     continue
             if not domain_terms and not generic_terms and not filtered_topic_slugs:
+                record["outcome"] = "gated_no_terms"
                 continue
             if not domain_terms and not matched_generic and not filtered_topic_slugs:
+                record["outcome"] = "gated_no_match"
                 continue
 
             # Tiered indexing boost: high-value curated entries rank ahead of standard indexed ones.
@@ -369,8 +403,9 @@ class MvpKeywordBackend(RetrievalBackend):
                 score += 1.0
             if filtered_topic_slugs and score == 0.0:
                 score = 1.0
+            record["score"] = round(score, 3)
+            passed_records[entry.entry_id] = record
 
-            matched_all = matched_domain + matched_generic
             excerpt = extract_relevant_excerpt(md_doc.body, matched_all)
 
             scored_hits.append(
@@ -393,6 +428,10 @@ class MvpKeywordBackend(RetrievalBackend):
 
         scored_hits.sort(key=lambda h: (-h.internal_score, h.knowledge_id))
         top_hits = scored_hits[:limit]
+        for rank, hit in enumerate(scored_hits, start=1):
+            passed = passed_records[hit.knowledge_id]
+            passed["rank"] = rank
+            passed["outcome"] = "hit" if rank <= limit else "cut_by_limit"
 
         if not top_hits:
             return RetrievalResult(
@@ -403,6 +442,7 @@ class MvpKeywordBackend(RetrievalBackend):
                 backend_name=self.name,
                 sufficient_local_hits=False,
                 empty_reason="本地共享知识库中未检索到与当前专业问题匹配的已核验知识条目，需按 sources.md 规则评估外部权威查证或如实说明局限。",
+                diagnostics=diagnostics,
             )
 
         return RetrievalResult(
@@ -413,4 +453,5 @@ class MvpKeywordBackend(RetrievalBackend):
             backend_name=self.name,
             sufficient_local_hits=True,
             empty_reason="",
+            diagnostics=diagnostics,
         )

@@ -1,0 +1,46 @@
+{
+  "case_id": "s3-fd-spqz",
+  "title": "FD 脾虚气滞证（S2）主次症与组合条件",
+  "category": "syndrome_criteria",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "功能性消化不良 脾虚气滞证 主症 次症",
+    "topics": [
+      "functional-dyspepsia"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-fd-version-diff"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "row",
+      "description": "S2 脾虚气滞证：主症胃脘痞闷或胀痛、纳呆；次症嗳气、疲乏、便溏",
+      "phrases": [
+        "①胃脘痞闷或胀痛；②纳呆"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "fd-rule",
+      "description": "S2 组合条件：主症 2 项，加次症 2 项，参考舌脉",
+      "phrases": [
+        "主症 2 项，加次症 2 项"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}
