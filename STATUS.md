@@ -1,10 +1,10 @@
 # 当前状态
 
-更新于 2026-11-30。
+更新于 2026-12-01。
 
 ## 当前进展
 
-核心工程原型（共享知识体系 MVP、Django 6 + Pydantic AI Agent Runtime、Vue 3 轻量对话工作台及收口修复）均已合入 `master`（截至合并提交 `4e265cd`），权威认知基线升级至 [v0.3](docs/concept-baseline.md) 并同步更新 [HerbLens Atlas](docs/index.html)。
+核心工程原型（共享知识体系 MVP、Django 6 + Pydantic AI Agent Runtime、Vue 3 轻量对话工作台及收口修复）均已合入 `master`（截至合并提交 `4e265cd`），权威认知基线升级至 [v0.4](docs/concept-baseline.md) 并同步更新 [HerbLens Atlas](docs/index.html)。
 
 - **共享知识体系 MVP（PR #3，已合入 `master`）**：建成 Django 6 + SQLite 四表知识元数据模型、分级建索引门禁、痞满 4 篇核验 Markdown 试点条目及 `KnowledgeRetrievalService`，并内置 `authorized_local` 远端全文防外发门禁（读取受限全文后自动锁定会话仅限本地模型续聊）。
 - **Agent Runtime 核心架构（PR #4A，已合入 `master`）**：
@@ -13,7 +13,8 @@
   - 在线 Main Graph（`GeneralAgent` 普通对话 ↔ `offer_tcm_consultation` 提议确认 ↔ `inquire-tree` 四阶段问诊引擎），支持单会话多次独立问诊、单次问诊级急症隔离及阶段 3/4 独立收束报告生成；
   - 分层 `ContextAssembler`（L1–L4 指令层与 L5 预留 / L6 `ProcessHistory` 压缩 / L7 共享知识数据层解耦）、原子化 `ChatContextItem`（附 `ContextSourceLink`）与独立 `manage.py run_observer_worker`（原子认领、同会话 FIFO、硬门禁禁止 `pending_discussion` 覆盖 `formal_decision`）。
 - **Vue 3 轻量对话工作台与联调收口（PR #5 / PR #6，已合入 `master`）**：完成普通聊天、SSE 流式渲染、问诊提议卡片、阶段进度条、`ReportDrawer`（置顶核心结论高亮 + 分栏/Markdown 视图 + 复制与 `.md`/`.json` 导出）及无痕临时模式体验；后端 45 项自动化测试与前端 4 项 Vitest / 类型构建检查通过，并已在本地联调走通完整多轮问诊与报告生成。
-- **Atlas 图鉴同步（v0.3）**：保持零构建四文件静态结构（见[图鉴设计规范](docs/atlas-design-spec.md)），同步刷新全景、概念、决策与研究状态，并将架构页按低密度原则拆分为 5 张聚焦图示（01 在线主链路、02 上下文与异步观察双小图、03 Skill 运行逻辑、04 知识与取证、05 产物与边界），避免单图过载。
+- **检索质量工程 Quality v0.1（本地分支 `feat/quality-engineering` 提交 `483c229`，待合入）**：在 `quality/` 建成独立无数据库 Django + Vue 3 质量工作台（检索记录、问题审核、评测集、评测实验），通过离线只读 JSONL 与受限回环 HTTP 与 HerbLens 交换数据（AST 测试强制零业务代码互导、不访问产品库、不修改知识库）；初始基线（`stage3-evidence` 20 个合成案例、字面初筛、均待人工审核）：通过 15 / 部分通过 5 / 失败 0，36 个必需证据点中 29 个已交给模型、7 个仅在条目正文。
+- **Atlas 图鉴同步（v0.4）**：保持零构建四文件静态结构（见[图鉴设计规范](docs/atlas-design-spec.md)），在完整保留 v0.3 内容的基础上，于架构页增量纳入独立区域 **`06 质量工程`**（`#architecture/quality`），以两张交互式低密度矢量图（双系统边界与受控通道 + 9 步人工把关数据飞轮）及初始基线/演进对照面板完整沉淀 Quality 架构认知。
 
 > 边界说明：以上为工程原型与确定性自动化测试进展；领域访谈、临床专业审核、中药材视觉模型实测以及 RQ1/RQ2 对照与消融实验当前均属待开展工作。
 

@@ -30,6 +30,7 @@ window.ATLAS_DATA = {
     "knowledge-structure": "§8.2 混合知识库",
     "retrieval": "§8.3 本地优先 + 可信外部补充",
     "citations": "§8.4 观点级引用与原文溯源",
+    "quality-engineering": "§8.5 检索质量工程与人工数据飞轮",
     "recognition": "§9 基础模型与中药材识别",
     "safety": "§10 医疗安全、数据与合规边界",
     "research": "§11 研究主线与候选实验",
@@ -433,6 +434,18 @@ window.ATLAS_DATA = {
         }
       },
       source: "artifacts"
+    },
+    quality: {
+      id: "quality", code: "06", title: "质量工程",
+      kind: "quality-arch",
+      layerTag: "独立系统 · Quality Engineering",
+      tabNote: "双系统边界 · 人工数据飞轮",
+      statusLabel: "分支待合入",
+      stageBadge: "Quality v0.1 · feat/quality-engineering（483c229，待合入）",
+      isLive: true,
+      desc: "独立于 HerbLens 产品的本地检索质量工程系统（quality/）：不导入产品代码、不访问产品库、不修改知识库，仅通过离线 JSONL 与受限回环 HTTP 形成人工把关的 RAG 质量改进闭环。",
+      cases: {},
+      source: "quality-engineering"
     }
   },
 
@@ -613,6 +626,7 @@ window.ATLAS_DATA = {
       metrics: "候选评价维度：答案正确性 · 引用真实率与原文支持率 · 恰当拒答率 · 外部检索触发率 · 响应时延与成本",
       evidenceLedger: [
         { tag: "工程原型就绪", title: "Shared Knowledge 4 表元数据 + 痞满 4 篇试点 + 防外发门禁", note: "45 项自动化测试覆盖检索、受限全文锁定与防虚构边界；外部白名单补证待 RQ2 实验" },
+        { tag: "质量基线就绪", title: "Quality v0.1 检索观测与初始基线（分支 feat/quality-engineering 待合入）", note: "20 个合成案例字面初筛通过 15 / 部分通过 5 / 失败 0（必需证据点 29/36 已交给模型、7 个仅在正文）；案例待人工逐条审核，不代表系统整体准确率" },
         { tag: "文献检索起点", title: "claim-level citation / adaptive retrieval / medical RAG", note: "明确学术基线与差异化位置，不提前宣称算法首创" },
         { tag: "首批待产出", title: "1 条精确定位原文的知识问答正例 + 1 条原文不支持反例", note: "核验许可与位置后归档至 docs/research.md" }
       ],
@@ -779,6 +793,143 @@ window.ATLAS_DATA = {
         summary: "每轮关注新增风险线索，绝不因已有回答或记录忽略新风险；一旦识别疑似急危重、迅速恶化或紧急求助，立即中断常规问诊，引导联系当地急救或就近急诊，且不继续追问、不生成常规报告。",
         deps: ["作用域：贯穿开始问诊 / 动态问诊 / 收束判断 / 生成报告全过程", "依据：sources.md#safety"]
       }
+    }
+  },
+
+  /* =========================================================================
+     QUALITY ENGINEERING · DUAL-SYSTEM BOUNDARY + HUMAN-GATED FLYWHEEL (ARCH 06)
+     ========================================================================= */
+  qualityArch: {
+    title: "HerbLens Quality · 检索质量工程与人工数据飞轮",
+    subtitle: "展示 HerbLens 产品系统与独立 Quality 系统的隔离边界、受控数据通道、9 步人工把关飞轮及当前初始基线（基于 feat/quality-engineering 提交 483c229 实码梳理）。",
+    systems: {
+      hl_runtime: {
+        id: "hl_runtime", path: "backend/agent_runtime/conversation_service.py", title: "HerbLens · 正式会话 Agent 与共享 RAG", layer: "产品系统 · HerbLens",
+        summary: "负责用户交互、Agent 执行与真实 KnowledgeRetrievalService 检索。仅正式账户会话（ChatRuntimeService, trace=True）分配 trace_id；无痕临时模式（trace=False）完全不进入检索记录采集链路。HerbLens 不依赖 Quality，Quality 停止不影响产品运行。",
+        deps: ["正式会话：分配 trace_id 记录 retrieval.call 与 convergence.outcome", "无痕临时会话：trace=False，严格 0 采集", "零改动红线：不改检索策略、Skill、知识库与表结构"]
+      },
+      hl_trace: {
+        id: "hl_trace", path: "backend/agent_runtime/retrieval_trace.py", title: "离线只读 JSONL 检索记录（通道 A）", layer: "产品系统 · 可观测性输出",
+        summary: "开发期默认开启（HERBLENS_DEBUG=1 且 HERBLENS_RETRIEVAL_TRACE!=0），按日追加写入 backend/var/retrieval-traces/YYYY-MM-DD.jsonl（保留 30 天自动清理，不入 Git），写入失败静默降级不中断对话。区分 real（默认，仅记查询长度/HMAC 哈希与系统出处标签）与 synthetic（手动声明模拟环境才记录查询原文、词项与模型原始引用）。",
+        deps: ["四层观测：检索候选 → 实际交付摘录 → 校验前引用 → 校验通过状态", "永不记录：用户原话、完整对话、文献本地全文、整条正文（仅记指纹）", "解耦方式：离线只读，无需 Quality 在线、不引入消息队列"]
+      },
+      hl_api: {
+        id: "hl_api", path: "backend/agent_runtime/quality_api.py", title: "受限本地内部 HTTP 接口（通道 B）", layer: "产品系统 · 回环专用接口",
+        summary: "仅在同时满足 DEBUG=True、配置 HERBLENS_QUALITY_API_TOKEN、来源为 127.0.0.1/::1 且 X-HerbLens-Quality-Token 按字节恒时校验通过时响应，否则一律返回 404。提供 /meta/、/retrieval/search/（直调真实 KnowledgeRetrievalService 且不写运行 trace）、/knowledge/<id>/ 三个只读/无副作用接口，绝不暴露原始文献本地全文。",
+        deps: ["4 重硬门禁：DEBUG + 令牌 + 回环地址 + hmac.compare_digest", "防误评机制：对比检索代码启动指纹与磁盘指纹，未重启则告警", "同参同限：limit 默认 3、上限 5，与 search_shared_knowledge 一致"]
+      },
+      qe_trace: {
+        id: "qe_trace", path: "quality/backend/qe/traces.py", title: "离线只读观测与 11 类可疑信号", layer: "质量系统 · Quality 后端",
+        summary: "离线扫描并按 trace_id 聚合 JSONL 事件，计算 11 类规则可疑信号（如阶段 3 未检索、无正文只看标签、引用被剔除、重复查询、知识变更等）作为人工排查提示，绝不直接认定为 Badcase。读取时将记录指纹与当前知识库比对，明确标注「原样保存 / 与当前内容一致 / 无法还原」，防止用修改后的知识冒充历史证据。",
+        deps: ["数据源：只读 backend/var/retrieval-traces/*.jsonl", "历史证据还原：原样摘录 + SHA-256 指纹比对", "规则信号定位：仅提示人工关注点 ≠ Badcase"]
+      },
+      qe_eval: {
+        id: "qe_eval", path: "quality/backend/qe/herblens.py · evaluation.py", title: "评测执行与基线版本对比引擎", layer: "质量系统 · Quality 后端",
+        summary: "通过 HerbLensClient 经受限回环 HTTP 调用产品真实检索服务（不另写检索逻辑），按关键证据点 + 可接受参考来源判定每点为「已交给模型 / 仅在条目正文 / 缺失」。字面短语匹配作为初筛，可选启用 AI 语义评价（须提供可核对的逐字引用，核对失败自动回退初筛并标记人工复核）。每次运行完整记录 Git 提交、代码/知识库指纹与评测集哈希以支持基线对比。",
+        deps: ["隔离保障：AST 双向测试 test_isolation.py 严禁互导 Python 包", "防旧代码误评：检测到 HerbLens 修改未重启时默认拒绝运行", "独立计数：HerbLens 不可用等基础设施异常单独计数"]
+      },
+      qe_store: {
+        id: "qe_store", path: "quality/backend/qe/storage.py · curation.py", title: "无数据库分级存储与 Git 隐私边界", layer: "质量系统 · 存储边界",
+        summary: "Quality 后端无数据库，全部采用原子写 JSON 文件并按隐私边界严格分目录：quality/local/ 存放问题记录、Badcase 快照、诊断报告、案例草稿、评测运行明细与调用计数（Git 忽略，可能含真实健康信息）；仅经人工改写并审核通过的合成评测案例写入 Git 跟踪的 quality/datasets/。",
+        deps: ["不入 Git：backend/var/ 与 quality/local/", "纳入 Git：quality/datasets/（审核后的合成评测案例）", "产品保护：不访问 HerbLens SQLite、不写入 HerbLens 目录"]
+      },
+      qe_ui: {
+        id: "qe_ui", path: "quality/frontend/src/App.vue", title: "独立 Vue 3 质量工作台（:5174）", layer: "质量系统 · Quality 前端",
+        summary: "完全独立于 HerbLens 聊天界面（仅代理 /quality-api 到 Quality 后端 :8100），共 4 页：检索记录、问题审核、评测集、评测实验。顶部状态栏实时监测 HerbLens 连接、代码重启状态、知识库指纹与模型每日调用限额；v0.1 修缮新增零依赖白名单安全 Markdown 渲染（AI 逐字引用保持纯文本核对）与零依赖堆叠条可视化。",
+        deps: ["四页分工：检索记录 · 问题审核 · 评测集 · 评测实验", "安全渲染：markdown.ts 先 HTML 转义再生成白名单标签", "可视化：StackBar.vue 耗时时间线 / 结论与证据点分布 / 版本变化"]
+      },
+      boundary_rules: {
+        id: "boundary_rules", path: "quality/backend/qe/tests/test_isolation.py · docs/quality-engineering.md", title: "双系统隔离、会话与隐私红线", layer: "全局边界红线",
+        summary: "为何分离：将开发期质量诊断、评测集与实验记录从产品运行时解耦，确保 Quality 可独立启停、测试及未来整体拆分，且绝不污染产品代码与数据库。隐私与数据边界：正式会话记录、无痕临时 0 采集；real 默认不存查询原文与模型自由引用，发往远端诊断前须完整预览并绑定载荷哈希逐条授权；真实健康信息严禁进入 Git 公开仓库。",
+        deps: ["代码隔离：IsolationTests AST 双向验证零 import 泄漏", "远端诊断授权：real 记录须预览并绑定载荷哈希勾选确认", "独立模型配额：QUALITY_LLM_* 独立配置并按日限额"]
+      }
+    },
+    flywheel: {
+      f1: {
+        id: "f1", path: "backend/agent_runtime/retrieval_trace.py · qe/traces.py", title: "01 · 检索记录（JSONL + 11 类可疑信号）", layer: "观测起点",
+        summary: "HerbLens 正式会话自动追加 JSONL 检索记录，Quality 离线按 trace_id 聚合展示候选去向、交付摘录、引用校验、证据指纹还原与 11 类规则可疑信号（仅作排查提示，不直接标为 Badcase）。",
+        deps: ["输入：backend/var/retrieval-traces/YYYY-MM-DD.jsonl", "无痕临时会话绝不进入此链路"]
+      },
+      f2: {
+        id: "f2", path: "quality/backend/qe/findings.py · qe/llm.py", title: "02 · 问题诊断（AI 辅助结构化提案 / 手动记录）", layer: "诊断分析",
+        summary: "由人工在检索记录页按需触发（无批量定时自动分析）。仅发送单轮记录、可疑信号、条目目录与涉及条目当前正文（不含对话历史与文献本地全文）；real 记录发远端模型须预览授权。输出结构化 5 层分类与待验证根因假设，也可纯手动记录。",
+        deps: ["5 层问题分类：检索 / 证据提供 / 引用 / 知识库 / 其他", "模型输出不符结构则拒绝，不生成问题记录"]
+      },
+      f3: {
+        id: "f3", path: "quality/backend/qe/findings.py", title: "03 · 人工审核（第一道人工门禁）", layer: "人工把关",
+        summary: "所有 AI 提案均以「待审核」进入问题审核页。人工核对实际摘录、信号与证据还原后决定「驳回」或「采纳 / 修改后采纳」。只有经人工确认才可进入 Badcase 状态。",
+        deps: ["状态机：待审核 → 已驳回，或 待审核 → Badcase · 待解决", "驳回记录留痕但不进入评测集构建"]
+      },
+      f4: {
+        id: "f4", path: "quality/backend/qe/findings.py", title: "04 · Badcase（待解决问题记录）", layer: "问题沉淀",
+        summary: "诊断与 Badcase 合并为同一「问题记录」对象，保存在本地 Git 忽略目录 quality/local/findings/，附带当时的检索记录快照，避免后续知识库变动导致问题上下文丢失；解决时可关联验证用评测运行。",
+        deps: ["后续流转：Badcase · 待解决 → 已解决 / 不修复", "本地存储：quality/local/findings/（不入 Git）"]
+      },
+      f5: {
+        id: "f5", path: "quality/backend/qe/curation.py", title: "05 · 合成评测案例草稿（规则脱敏改写）", layer: "案例构建",
+        summary: "从已采纳的 Badcase 按确定性规则生成草稿（不调用模型），存于本地 quality/local/drafts/。因 real 真实记录不保存查询原文，草稿的 query 字段默认为空，须人工改写为不含真实健康信息的合成场景并补充可接受来源与关键证据点。",
+        deps: ["隐私保护：真实健康信息严禁直搬入草稿与 Git", "关键标准：acceptable_sources + evidence_points（不绑固定切片）"]
+      },
+      f6: {
+        id: "f6", path: "quality/backend/qe/curation.py · dataset.py", title: "06 · 人工审核入库（第二道人工门禁）", layer: "人工把关",
+        summary: "人工在评测集页逐条复核并勾选确认「已改写为不含真实健康信息的合成内容」，校验 Schema 通过后正式晋升写入 Git 跟踪的 quality/datasets/stage3-evidence/cases/<case_id>.json（review.status = approved）。",
+        deps: ["入库目录：quality/datasets/（唯一纳入 Git 的评测数据）", "当前 20 个初始案例均为 pending，待逐条人工审核"]
+      },
+      f7: {
+        id: "f7", path: "quality/backend/qe/evaluation.py · herblens.py", title: "07 · 评测执行（调真实检索 + 双层判定）", layer: "回归评测",
+        summary: "填写实验问题与假设后，通过受限本地 HTTP 逐案调用 HerbLens 真实检索服务。字面短语匹配先做初筛（标注「初筛结论」），可选启用 AI 语义评价并强制校验逐字引用（核对失败自动回退初筛）；基础设施异常单独计数。",
+        deps: ["三档证据点：已交给模型（摘录）/ 仅在正文 / 缺失", "单案结论：通过 / 部分通过 / 失败（缺口类以空检为通过）"]
+      },
+      f8: {
+        id: "f8", path: "quality/backend/qe/evaluation.py · RunCompare.vue", title: "08 · 基线与版本对比（可复核证据）", layer: "版本对照",
+        summary: "将某次已完成运行设为基线，与任意新运行对比结论分布、改善与退化案例、必需证据点覆盖与命中变化，同时核对 Git 提交、检索代码指纹、知识库指纹、评测集哈希与判定规则版本，区分检索改动与评测变动。",
+        deps: ["本地明细：quality/local/runs/（不入 Git）", "可视化：堆叠分布条 + 逐案例改善/退化清单"]
+      },
+      f9: {
+        id: "f9", path: "docs/quality-engineering.md", title: "09 · 人工决定是否优化 RAG（第三道人工门禁）", layer: "人工把关",
+        summary: "开发者基于基线对比与根因验证结果，人工决定是否调整 HerbLens 检索策略、摘录边界或知识库内容；修改并重启 HerbLens 后再次跑评测回归验证。Quality 绝不自动调参、绝不自动改代码或修改知识库。",
+        deps: ["严守底线：无自动调参 · 无自动改库 · 无自动发布", "回归验证：修改检索代码并重启 HerbLens 后重跑对比"]
+      }
+    },
+    baseline: {
+      branch: "feat/quality-engineering",
+      commit: "483c229",
+      baselineCommit: "7bfbec4 / bce5133",
+      kbFingerprint: "d4ee4cfda5915d30",
+      datasetId: "stage3-evidence",
+      totalCases: 20,
+      passed: 15,
+      partial: 5,
+      failed: 0,
+      infraErrors: 0,
+      requiredPointsTotal: 36,
+      pointsDelivered: 29,
+      pointsBodyOnly: 7,
+      pointsMissing: 0,
+      tests: "HerbLens 60 · Quality 后端 67 · Quality 前端 13",
+      disclaimer: "以上为「初始基线 · 字面初筛结论」，20 个合成案例当前均处于 pending 待人工逐条审核状态，仅反映当前试点检索与摘录现状，绝不能包装为系统整体准确率。",
+      findingNote: "5 个部分通过案例均指向摘录仅截取单个段落（如版本差异只取到二级标题、组合条件位于相邻段、超出 360 字截断），为后续首次检索优化实验提供了明确切入点。"
+    },
+    roadmap: {
+      done: [
+        "双系统物理隔离（AST 双向测试零互导）与两条受控交换通道（JSONL + 受限回环 HTTP）",
+        "检索观测与 11 类规则可疑信号、历史证据 SHA-256 指纹还原与耗时时间线",
+        "AI 辅助结构化诊断（含 real 记录远端发送预览授权与每日限额）及纯手动记录",
+        "人工审核与 Badcase 生命周期管理、规则生成合成案例草稿与审核入库",
+        "检索模块评测（字面初筛 + 可选带逐字引用核对的 AI 语义评价）与基线版本对比",
+        "独立 Vue 3 四页质量工作台（零依赖安全 Markdown 渲染与堆叠条可视化）"
+      ],
+      next: [
+        "人工逐条审核 20 个初始合成评测案例并重跑确认基线",
+        "围绕已暴露的摘录截断与跨段边界开展首次检索策略优化实验与回归对比",
+        "按真实 Badcase 与新专题持续扩充高质量合成评测案例",
+        "后续演进完整 Agent 端到端流程评测（覆盖「引用是否支持结论」回归验证）"
+      ],
+      notNow: [
+        "向量库 / 分块 / Embedding / 重排空壳",
+        "自动调参 / 自动修改知识库或提示词",
+        "批量定时自动分析 / 消息队列 / 数据仓库"
+      ]
     }
   }
 };

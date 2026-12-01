@@ -22,6 +22,8 @@
     itFocus: null,
     ctxTab: "all",
     ctxFocus: null,
+    qeTab: "all",
+    qeFocus: null,
     decCluster: "skill-form",
     decCode: "D05",
     decOption: "opt_builtin",
@@ -156,6 +158,7 @@
     state.focusEntity = null;
     state.itFocus = null;
     state.ctxFocus = null;
+    state.qeFocus = null;
     if (!DATA.views.some((x) => x.id === v)) {
       state.view = "blueprint";
       state.bpScenario = "all";
@@ -241,6 +244,7 @@
     state.focusEntity = null;
     state.itFocus = null;
     state.ctxFocus = null;
+    state.qeFocus = null;
     if (viewId === "blueprint") {
       state.bpScenario = (sub && DATA.tasks[sub]) ? sub : "all";
       state.focusEntity = state.bpScenario !== "all" ? `task:${state.bpScenario}` : null;
@@ -661,15 +665,15 @@
       return `
         <aside class="context-panel" aria-label="全景上下文解读">
           <div class="ctx-head">
-            <span class="layer-badge auth">全景导览 · 基线 v0.3</span>
+            <span class="layer-badge auth">全景导览 · 基线 v0.4</span>
           </div>
           <div class="ctx-body">
             <div>
               <h3 style="margin:0;font-size:20px;font-weight:650;letter-spacing:-0.02em;">HerbLens 系统总览</h3>
-              <p style="margin:8px 0 0;font-size:13px;color:var(--ink-secondary);line-height:1.65;">已基于 <strong>Django 6 + Pydantic AI + Vue 3</strong> 落地工程原型：由统一双模式入口与 <strong>Agent</strong> 协同「内置专业方法论（Inquire Tree）」「受控 Tool」与「共享知识库试点」，在全链路医疗安全与防外发门禁内服务四项课题任务。</p>
+              <p style="margin:8px 0 0;font-size:13px;color:var(--ink-secondary);line-height:1.65;">已基于 <strong>Django 6 + Pydantic AI + Vue 3</strong> 落地工程原型，并配套独立本地检索质量工程（<strong>Quality v0.1</strong>）：由统一双模式入口与 <strong>Agent</strong> 协同「内置专业方法论」「受控 Tool」与「共享知识库试点」，在全链路医疗安全红线内服务四项课题任务。</p>
             </div>
             <div class="pro-box" style="font-size:12.5px;">
-              点击左侧任务、系统构件或下方关联块，可在此原位切换解读；完整机制已按低密度拆分在「架构」5 个页签中。
+              点击左侧任务、系统构件或下方关联块，可在此原位切换解读；完整机制与独立质量工程已拆分为「架构」6 个低密度页签。
             </div>
             <div class="rel-group">
               <div class="rel-group-label">核心构件</div>
@@ -806,7 +810,7 @@
           <div class="bp-header">
             <div class="eyebrow">
               <span>PROJECT BLUEPRINT / 项目全景</span>
-              <span class="status-chip live">基线 v0.3 · 原型已合入 master</span>
+              <span class="status-chip live">基线 v0.4 · 含 Quality 质量工程</span>
             </div>
             <h1 class="bp-title">HerbLens 本草之镜 · 项目全景</h1>
             <p class="bp-sub">面向普通用户的可信中医智能问诊与知识服务系统，围绕“做得专业”与“说得有据”两条研究主线展开。</p>
@@ -983,10 +987,12 @@
 
           <div class="bp-foot-bar">
             <div class="bp-foot-links">
-              <span style="color:var(--ink-muted);">📖 阅读完整研究蓝图：</span>
+              <span style="color:var(--ink-muted);">📖 快捷入口：</span>
               <button type="button" class="bp-link-btn" data-action="focus-rq" data-key="rq1">RQ1 · 专业方法论建模</button>
               <span style="color:var(--border-strong);">|</span>
               <button type="button" class="bp-link-btn" data-action="focus-rq" data-key="rq2">RQ2 · 可信知识增强与溯源</button>
+              <span style="color:var(--border-strong);">|</span>
+              <button type="button" class="bp-link-btn" data-action="go-arch" data-mech="quality" data-case="">06 · Quality 质量工程</button>
             </div>
             <button type="button" class="bp-cta-btn" data-action="nav" data-view="architecture">进入系统架构 →</button>
           </div>
@@ -1330,7 +1336,8 @@
     const m = DATA.mechanisms[state.archMech] || DATA.mechanisms.routing;
     const isSkillView = m.kind === "skill-arch";
     const isContextView = m.kind === "context-arch";
-    const activeCase = (!isSkillView && !isContextView && state.archCase && m.cases) ? m.cases[state.archCase] : null;
+    const isQualityView = m.kind === "quality-arch";
+    const activeCase = (!isSkillView && !isContextView && !isQualityView && state.archCase && m.cases) ? m.cases[state.archCase] : null;
     const curStep = activeCase ? activeCase.steps[state.archStep] : null;
 
     const archNavHtml = `
@@ -1360,6 +1367,14 @@
         </div>
       </div>
     `;
+
+    if (isQualityView) {
+      return `
+        ${archNavHtml}
+        ${archHeadHtml}
+        ${renderQualityArchSection()}
+      `;
+    }
 
     if (isContextView) {
       return `
@@ -1726,6 +1741,7 @@
             <span>◆ 菱形=条件判断 &nbsp;&nbsp; ↺ 虚线=追问/复核回环 &nbsp;&nbsp; ╍ 红虚线=安全约束或证据不足降级出口</span>
             <div class="arch-legend-actions">
               ${state.archMech === "routing" ? `<button type="button" class="arch-jump-btn" data-action="arch-mech" data-key="context">展开 02 上下文与观察（L1–L7）→</button><button type="button" class="arch-jump-btn" data-action="arch-mech" data-key="skills">展开 03 Skill 源码 →</button>` : ""}
+              ${state.archMech === "evidence" ? `<button type="button" class="arch-jump-btn" data-action="arch-mech" data-key="quality">展开 06 质量工程（观测与评测飞轮）→</button>` : ""}
               <button type="button" style="border:0;background:transparent;color:var(--accent-pine);font-weight:600;" data-action="open-source" data-key="${m.source}">📖 展开机制基线原文 ›</button>
             </div>
           </div>
@@ -2048,8 +2064,444 @@
   }
 
   /* =========================================================================
-     INQUIRE TREE · SOURCE-VERIFIED SKILL ARCHITECTURE (UNDER ARCHITECTURE 01)
+     QUALITY ENGINEERING · DUAL-SYSTEM BOUNDARY + HUMAN FLYWHEEL (ARCH 06)
      ========================================================================= */
+  function renderQualityFocusStrip(kind, key) {
+    const qa = DATA.qualityArch;
+    if (!qa || !key) return "";
+    const item = kind === "system" ? qa.systems[key] : qa.flywheel[key];
+    if (!item) return "";
+    const isSafety = key === "boundary_rules";
+    const isWarn = key === "f3" || key === "f6" || key === "f9" || key === "hl_api";
+    return `
+      <div class="it-detail-strip ${isSafety ? "safety" : (isWarn ? "warn" : "")}">
+        <div class="it-detail-main">
+          <div class="it-detail-head">
+            <span class="it-layer-pill mono">${esc(item.layer)}</span>
+            <strong>${esc(item.title)}</strong>
+            ${item.path ? `<span class="mono" style="font-size:11px;color:var(--ink-muted);">${esc(item.path)}</span>` : ""}
+          </div>
+          <p class="it-detail-text">${esc(item.summary)}</p>
+          <div class="it-dep-pills">
+            ${(item.deps || []).map((d) => `<span class="it-dep-pill mono">${esc(d)}</span>`).join("")}
+          </div>
+        </div>
+        <button type="button" class="focus-ghost-btn mono" data-action="qe-clear" aria-label="关闭节点说明">✕</button>
+      </div>
+    `;
+  }
+
+  function renderQualityBoundarySvg() {
+    const sel = (k) => state.qeFocus && state.qeFocus.kind === "system" && state.qeFocus.key === k;
+    const sbox = (k, baseFill = "#FFFFFF", baseStroke = "#C2CCBA") => {
+      if (sel(k)) return { fill: "#1C4B39", stroke: "#1C4B39", text: "#FFFFFF", sub: "rgba(255,255,255,0.84)", sw: 2.1 };
+      return { fill: baseFill, stroke: baseStroke, text: "#141C18", sub: "#67766E", sw: 1.25 };
+    };
+    const sRt = sbox("hl_runtime", "#FFFFFF", "#2A6A51");
+    const sTr = sbox("hl_trace");
+    const sApi = sbox("hl_api");
+    const sUi = sbox("qe_ui", "#F1F7F4", "#2A6A51");
+    const sQTr = sbox("qe_trace");
+    const sQSt = sbox("qe_store");
+    const sQEv = sbox("qe_eval");
+    const sRedSel = sel("boundary_rules");
+
+    return `
+      <svg class="svg-diagram" viewBox="0 0 1020 442" role="img" aria-label="图一：HerbLens 与 Quality 双系统边界及受控数据通道">
+        <defs>
+          <marker id="qe-arr-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#2A6A51"/></marker>
+          <marker id="qe-arr-pine-rev" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M9 2L2 5L9 8Z" fill="#2A6A51"/></marker>
+          <marker id="qe-arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#5B6E64"/></marker>
+        </defs>
+
+        <!-- Left System Container: HerbLens Product -->
+        <rect x="20" y="18" width="384" height="316" rx="12" fill="#F7FAF8" stroke="#B7CCC0" stroke-width="1.25" stroke-dasharray="5 3.5"/>
+        <text x="36" y="42" class="mono" font-size="10.5" font-weight="700" fill="#1C4B39">HERBLENS 产品系统（backend/ · 端口 :8000）</text>
+
+        <!-- Right System Container: Quality Engineering -->
+        <rect x="600" y="18" width="400" height="316" rx="12" fill="#F9F9F6" stroke="#B8C4B2" stroke-width="1.25" stroke-dasharray="5 3.5"/>
+        <text x="616" y="42" class="mono" font-size="10.5" font-weight="700" fill="#334155">QUALITY 质量工程系统（quality/ · :8100 / :5174）</text>
+
+        <!-- Center Isolation Wall -->
+        <line x1="502" y1="22" x2="502" y2="334" stroke="#B45309" stroke-width="1.4" stroke-dasharray="6 4" opacity="0.72"/>
+        <rect x="416" y="32" width="172" height="44" rx="9" fill="#FDF5E9" stroke="#B45309" stroke-width="1.15"/>
+        <text x="502" y="51" text-anchor="middle" font-size="11.5" font-weight="700" fill="#B45309">双系统零耦合隔离</text>
+        <text x="502" y="67" text-anchor="middle" font-size="10" fill="#9A3412">零互导 · 零共享库 · 零改库</text>
+
+        <!-- Internal Left Connector: Runtime -> JSONL Trace -->
+        <line class="svg-edge" x1="212" y1="122" x2="212" y2="152" stroke="#2A6A51" stroke-width="1.45" marker-end="url(#qe-arr-pine)"/>
+        <text x="222" y="141" font-size="10" fill="#4A5951">正式轮次追加写</text>
+
+        <!-- Internal Right Connectors -->
+        <line class="svg-edge" x1="704" y1="154" x2="704" y2="124" stroke="#5B6E64" stroke-width="1.3" marker-end="url(#qe-arr-muted)"/>
+        <line class="svg-edge" x1="896" y1="154" x2="896" y2="124" stroke="#5B6E64" stroke-width="1.3" marker-end="url(#qe-arr-muted)"/>
+        <line class="svg-edge" x1="896" y1="248" x2="896" y2="224" stroke="#5B6E64" stroke-width="1.3" marker-end="url(#qe-arr-muted)"/>
+
+        <!-- Channel A: Offline Read-Only JSONL (hl_trace -> qe_trace) -->
+        <path class="svg-edge" d="M 388 188 L 614 188" fill="none" stroke="#2A6A51" stroke-width="1.65" stroke-dasharray="5 3.5" marker-end="url(#qe-arr-pine)"/>
+        <path class="flow-alive" d="M 388 188 L 614 188" fill="none" stroke="#1C4B39" stroke-width="1.8" opacity="0.55"/>
+        <rect x="418" y="153" width="168" height="24" rx="12" fill="#FCFBF8" stroke="#2A6A51" stroke-width="1"/>
+        <text x="502" y="169" text-anchor="middle" font-size="10.5" font-weight="650" fill="#1C4B39">通道 A · 离线只读 JSONL</text>
+        <text x="502" y="206" text-anchor="middle" font-size="10" fill="#4A5951">real 脱敏 / synthetic 可含查询</text>
+
+        <!-- Channel B: Restricted Local Loopback HTTP (qe_eval <-> hl_api) -->
+        <path class="svg-edge" d="M 390 282 L 614 282" fill="none" stroke="#1C4B39" stroke-width="1.7" marker-start="url(#qe-arr-pine-rev)" marker-end="url(#qe-arr-pine)"/>
+        <path class="flow-alive" d="M 614 282 L 390 282" fill="none" stroke="#1C4B39" stroke-width="1.8" opacity="0.55"/>
+        <rect x="414" y="247" width="176" height="24" rx="12" fill="#FCFBF8" stroke="#1C4B39" stroke-width="1"/>
+        <text x="502" y="263" text-anchor="middle" font-size="10.5" font-weight="650" fill="#1C4B39">通道 B · 受限回环 HTTP</text>
+        <text x="502" y="300" text-anchor="middle" font-size="10" fill="#4A5951">DEBUG + 127.0.0.1 + 令牌 (否即 404)</text>
+
+        <!-- Left Nodes -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 HerbLens 正式会话与共享 RAG" data-action="qe-select" data-kind="system" data-key="hl_runtime">
+          <rect class="box" x="36" y="56" width="352" height="66" rx="9" fill="${sRt.fill}" stroke="${sRt.stroke}" stroke-width="${sRt.sw}"/>
+          <text x="212" y="83" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sRt.text}">Agent 运行与共享 RAG 检索</text>
+          <text x="212" y="104" text-anchor="middle" font-size="11" fill="${sRt.sub}">正式会话分配 trace_id · 无痕临时模式 0 采集</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看 JSONL 检索记录" data-action="qe-select" data-kind="system" data-key="hl_trace">
+          <rect class="box" x="36" y="154" width="352" height="68" rx="9" fill="${sTr.fill}" stroke="${sTr.stroke}" stroke-width="${sTr.sw}"/>
+          <text x="212" y="181" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sTr.text}">JSONL 检索记录（仅开发期）</text>
+          <text x="212" y="203" text-anchor="middle" font-size="10.8" fill="${sTr.sub}">backend/var/retrieval-traces/ · 留 30 天 · 不入 Git</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看受限本地内部 HTTP 接口" data-action="qe-select" data-kind="system" data-key="hl_api">
+          <rect class="box" x="36" y="248" width="352" height="68" rx="9" fill="${sApi.fill}" stroke="${sApi.stroke}" stroke-width="${sApi.sw}"/>
+          <text x="212" y="275" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sApi.text}">受限本地内部 HTTP 接口</text>
+          <text x="212" y="297" text-anchor="middle" font-size="10.8" fill="${sApi.sub}">/api/internal/quality/* · 调真实检索 · 不写 trace</text>
+        </g>
+
+        <!-- Right Nodes -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看独立 Vue 3 质量工作台" data-action="qe-select" data-kind="system" data-key="qe_ui">
+          <rect class="box" x="616" y="56" width="368" height="66" rx="9" fill="${sUi.fill}" stroke="${sUi.stroke}" stroke-width="${sUi.sw}"/>
+          <text x="800" y="83" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sUi.text}">独立 Vue 3 质量工作台（4 页）</text>
+          <text x="800" y="104" text-anchor="middle" font-size="11" fill="${sUi.sub}">检索记录 · 问题审核 · 评测集 · 评测实验</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看离线只读观测与 11 类可疑信号" data-action="qe-select" data-kind="system" data-key="qe_trace">
+          <rect class="box" x="616" y="154" width="176" height="68" rx="9" fill="${sQTr.fill}" stroke="${sQTr.stroke}" stroke-width="${sQTr.sw}"/>
+          <text x="704" y="181" text-anchor="middle" font-size="13" font-weight="700" fill="${sQTr.text}">离线观测与诊断</text>
+          <text x="704" y="203" text-anchor="middle" font-size="10.5" fill="${sQTr.sub}">11 类信号 · 指纹还原</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看无数据库分级存储" data-action="qe-select" data-kind="system" data-key="qe_store">
+          <rect class="box" x="808" y="154" width="176" height="68" rx="9" fill="${sQSt.fill}" stroke="${sQSt.stroke}" stroke-width="${sQSt.sw}"/>
+          <text x="896" y="181" text-anchor="middle" font-size="13" font-weight="700" fill="${sQSt.text}">无数据库分级存储</text>
+          <text x="896" y="203" text-anchor="middle" font-size="10.5" fill="${sQSt.sub}">local/ 忽略 · datasets/ 入库</text>
+        </g>
+
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看评测执行与版本对比引擎" data-action="qe-select" data-kind="system" data-key="qe_eval">
+          <rect class="box" x="616" y="248" width="368" height="68" rx="9" fill="${sQEv.fill}" stroke="${sQEv.stroke}" stroke-width="${sQEv.sw}"/>
+          <text x="800" y="275" text-anchor="middle" font-size="13.5" font-weight="700" fill="${sQEv.text}">评测执行与版本对比引擎</text>
+          <text x="800" y="297" text-anchor="middle" font-size="10.8" fill="${sQEv.sub}">qe/herblens.py · 检测未重启 · 证据点初筛/语义评价</text>
+        </g>
+
+        <!-- Bottom Privacy & Isolation Red Rail -->
+        <g class="svg-click" tabindex="0" role="button" aria-label="查看双系统隔离与隐私红线" data-action="qe-select" data-kind="system" data-key="boundary_rules">
+          <rect class="box" x="20" y="356" width="980" height="68" rx="9" fill="${sRedSel ? "#9F2D20" : "#FCF2F0"}" stroke="#9F2D20" stroke-width="${sRedSel ? 2.1 : 1.35}" stroke-dasharray="${sRedSel ? "" : "6 4"}"/>
+          <text x="42" y="384" font-size="13" font-weight="700" fill="${sRedSel ? "#FFFFFF" : "#9F2D20"}">隐私、会话与隔离硬红线（AST 双向测试校验零业务代码互导）</text>
+          <text x="42" y="407" font-size="11" fill="${sRedSel ? "rgba(255,255,255,0.88)" : "#7F2319"}">无痕临时会话 0 采集 · 永不记用户原话/完整对话/文献本地全文 · real 发远端诊断须预览授权 · 真实健康信息绝不入 Git</text>
+          <rect x="876" y="376" width="104" height="24" rx="12" fill="${sRedSel ? "rgba(255,255,255,0.18)" : "#F8DFDA"}"/>
+          <text x="928" y="392" text-anchor="middle" font-size="10.5" font-weight="650" fill="${sRedSel ? "#FFFFFF" : "#9F2D20"}">硬边界红线</text>
+        </g>
+      </svg>
+    `;
+  }
+
+  function renderQualityFlywheelSvg() {
+    const sel = (k) => state.qeFocus && state.qeFocus.kind === "flywheel" && state.qeFocus.key === k;
+    const fbox = (k, isHuman = false) => {
+      if (sel(k)) {
+        return {
+          fill: isHuman ? "#B45309" : "#1C4B39",
+          stroke: isHuman ? "#B45309" : "#1C4B39",
+          text: "#FFFFFF",
+          sub: "rgba(255,255,255,0.86)",
+          pillBg: "rgba(255,255,255,0.2)",
+          pillTxt: "#FFFFFF",
+          sw: 2.1
+        };
+      }
+      if (isHuman) {
+        return { fill: "#FDF5E9", stroke: "#B45309", text: "#9A3412", sub: "#9A3412", pillBg: "#FCE5C4", pillTxt: "#9A3412", sw: 1.5 };
+      }
+      return { fill: "#FFFFFF", stroke: "#C2CCBA", text: "#141C18", sub: "#67766E", pillBg: "#E6F1EB", pillTxt: "#1C4B39", sw: 1.25 };
+    };
+
+    const topNodes = [
+      { k: "f1", num: "01", title: "检索记录", sub: "JSONL + 11 类信号", x: 28, human: false },
+      { k: "f2", num: "02", title: "问题诊断", sub: "AI 提案 / 手动记录", x: 226, human: false },
+      { k: "f3", num: "03", title: "人工审核", sub: "驳回 / 采纳修改", x: 424, human: true },
+      { k: "f4", num: "04", title: "Badcase", sub: "本地沉淀 · 待解决", x: 622, human: false },
+      { k: "f5", num: "05", title: "合成评测案例", sub: "脱敏改写草稿", x: 820, human: false }
+    ];
+    const botNodes = [
+      { k: "f9", num: "09", title: "人工决策优化 RAG", sub: "绝不自动调参/改库", x: 28, human: true },
+      { k: "f8", num: "08", title: "基线与版本对比", sub: "分布 · 改善与退化", x: 278, human: false },
+      { k: "f7", num: "07", title: "评测执行", sub: "调真实检索 · 双层判定", x: 528, human: false },
+      { k: "f6", num: "06", title: "人工审核入库", sub: "确认合成 → Git 评测集", x: 778, human: true }
+    ];
+
+    return `
+      <svg class="svg-diagram" viewBox="0 0 1020 362" role="img" aria-label="图二：人工把关的检索质量数据飞轮（9 步闭环）">
+        <defs>
+          <marker id="fw-arr-pine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#2A6A51"/></marker>
+          <marker id="fw-arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 2L8 5L1 8Z" fill="#B45309"/></marker>
+        </defs>
+
+        <!-- Subtle top note over Gate 03 -->
+        <text x="510" y="23" text-anchor="middle" font-size="10.5" font-weight="600" fill="#B45309">驳回即终止 · 仅人工采纳成为 Badcase</text>
+
+        <!-- Top Row Forward Arrows (01 -> 02 -> 03 -> 04 -> 05) -->
+        ${[200, 398, 596, 794].map((x1) => `
+          <line class="svg-edge" x1="${x1}" y1="75" x2="${x1 + 24}" y2="75" stroke="#2A6A51" stroke-width="1.6" marker-end="url(#fw-arr-pine)"/>
+          <path class="flow-alive" d="M ${x1} 75 L ${x1 + 24} 75" fill="none" stroke="#1C4B39" stroke-width="1.7" opacity="0.55"/>
+        `).join("")}
+
+        <!-- Right Downward Transition (05 -> 06) -->
+        <line class="svg-edge" x1="906" y1="114" x2="906" y2="180" stroke="#B45309" stroke-width="1.65" marker-end="url(#fw-arr-warn)"/>
+        <path class="flow-alive" d="M 906 114 L 906 180" fill="none" stroke="#B45309" stroke-width="1.8" opacity="0.55"/>
+        <text x="896" y="151" text-anchor="end" font-size="10.5" font-weight="600" fill="#B45309">提交审核</text>
+
+        <!-- Bottom Row Right-to-Left Arrows (06 -> 07 -> 08 -> 09) -->
+        ${[778, 528, 278].map((x1) => `
+          <line class="svg-edge" x1="${x1}" y1="221" x2="${x1 - 34}" y2="221" stroke="#2A6A51" stroke-width="1.6" marker-end="url(#fw-arr-pine)"/>
+          <path class="flow-alive" d="M ${x1} 221 L ${x1 - 34} 221" fill="none" stroke="#1C4B39" stroke-width="1.7" opacity="0.55"/>
+        `).join("")}
+
+        <!-- Left Upward Feedback Loop (09 -> 01) -->
+        <path class="svg-edge" d="M 114 182 L 114 116" fill="none" stroke="#B45309" stroke-width="1.65" stroke-dasharray="5 3.5" marker-end="url(#fw-arr-warn)"/>
+        <path class="flow-alive" d="M 114 182 L 114 116" fill="none" stroke="#B45309" stroke-width="1.8" opacity="0.6"/>
+        <rect x="42" y="137" width="144" height="24" rx="12" fill="#FDF5E9" stroke="#B45309" stroke-width="1"/>
+        <text x="114" y="153" text-anchor="middle" font-size="10.5" font-weight="650" fill="#B45309">↺ 人工改 RAG 后回归</text>
+
+        <!-- Top 5 Nodes -->
+        ${topNodes.map((n) => {
+          const st = fbox(n.k, n.human);
+          const cx = n.x + 86;
+          return `
+            <g class="svg-click" tabindex="0" role="button" aria-label="查看飞轮步骤 ${n.num}：${n.title}" data-action="qe-select" data-kind="flywheel" data-key="${n.k}">
+              <rect class="box" x="${n.x}" y="36" width="172" height="78" rx="9" fill="${st.fill}" stroke="${st.stroke}" stroke-width="${st.sw}"/>
+              <rect x="${n.x + 12}" y="46" width="${n.human ? 86 : 36}" height="18" rx="9" fill="${st.pillBg}"/>
+              <text x="${n.x + 12 + (n.human ? 43 : 18)}" y="58.5" text-anchor="middle" class="mono" font-size="9.8" font-weight="700" fill="${st.pillTxt}">${n.human ? `${n.num} · 人工把关` : n.num}</text>
+              <text x="${cx}" y="84" text-anchor="middle" font-size="13.5" font-weight="700" fill="${st.text}">${n.title}</text>
+              <text x="${cx}" y="102" text-anchor="middle" font-size="10.5" fill="${st.sub}">${n.sub}</text>
+            </g>
+          `;
+        }).join("")}
+
+        <!-- Bottom 4 Nodes -->
+        ${botNodes.map((n) => {
+          const st = fbox(n.k, n.human);
+          const cx = n.x + 107;
+          return `
+            <g class="svg-click" tabindex="0" role="button" aria-label="查看飞轮步骤 ${n.num}：${n.title}" data-action="qe-select" data-kind="flywheel" data-key="${n.k}">
+              <rect class="box" x="${n.x}" y="182" width="214" height="78" rx="9" fill="${st.fill}" stroke="${st.stroke}" stroke-width="${st.sw}"/>
+              <rect x="${n.x + 12}" y="192" width="${n.human ? 86 : 36}" height="18" rx="9" fill="${st.pillBg}"/>
+              <text x="${n.x + 12 + (n.human ? 43 : 18)}" y="204.5" text-anchor="middle" class="mono" font-size="9.8" font-weight="700" fill="${st.pillTxt}">${n.human ? `${n.num} · 人工把关` : n.num}</text>
+              <text x="${cx}" y="230" text-anchor="middle" font-size="13.5" font-weight="700" fill="${st.text}">${n.title}</text>
+              <text x="${cx}" y="248" text-anchor="middle" font-size="10.5" fill="${st.sub}">${n.sub}</text>
+            </g>
+          `;
+        }).join("")}
+
+        <!-- Bottom Human-in-the-loop Guard Banner -->
+        <rect x="28" y="286" width="964" height="56" rx="9" fill="#FDF5E9" stroke="#B45309" stroke-width="1.2" stroke-dasharray="5 3.5"/>
+        <text x="510" y="310" text-anchor="middle" font-size="12.5" font-weight="700" fill="#9A3412">人工把关的质量改进飞轮 · 橙色三节点均为显式人工门禁</text>
+        <text x="510" y="330" text-anchor="middle" font-size="11" fill="#9A3412">AI 仅提供结构化诊断与语义评价参考，绝不自动调参、绝不自动修改检索策略、知识库或专业方法论</text>
+      </svg>
+    `;
+  }
+
+  function renderQualityMobileBoundary() {
+    return `
+      <button type="button" class="m-flow-card lit" data-action="qe-select" data-kind="system" data-key="hl_runtime"><strong>HerbLens · 正式会话 Agent &amp; 共享 RAG</strong><div style="font-size:12px;color:var(--ink-secondary);">正式会话分配 trace_id · 无痕临时模式 0 采集</div></button>
+      <div class="m-branch-pair">
+        <button type="button" class="m-flow-card" data-action="qe-select" data-kind="system" data-key="hl_trace"><strong>通道 A · JSONL</strong><div style="font-size:11.5px;color:var(--ink-secondary);">离线只读 · 30 天清理</div></button>
+        <button type="button" class="m-flow-card" data-action="qe-select" data-kind="system" data-key="hl_api"><strong>通道 B · 回环 HTTP</strong><div style="font-size:11.5px;color:var(--ink-secondary);">4 重门禁 · 不写 trace</div></button>
+      </div>
+      <div class="m-arrow">── 双系统零耦合隔离（零互导 · 零共享库 · 零改库）──</div>
+      <button type="button" class="m-flow-card lit" data-action="qe-select" data-kind="system" data-key="qe_ui"><strong>Quality · 独立 Vue 3 质量工作台（:5174）</strong><div style="font-size:12px;color:var(--ink-secondary);">检索记录 · 问题审核 · 评测集 · 评测实验</div></button>
+      <div class="m-branch-pair">
+        <button type="button" class="m-flow-card" data-action="qe-select" data-kind="system" data-key="qe_trace"><strong>离线观测与信号</strong><div style="font-size:11.5px;color:var(--ink-secondary);">11 类信号 · 指纹还原</div></button>
+        <button type="button" class="m-flow-card" data-action="qe-select" data-kind="system" data-key="qe_store"><strong>分级 JSON 存储</strong><div style="font-size:11.5px;color:var(--ink-secondary);">local/ 忽略 · datasets/ 入库</div></button>
+      </div>
+      <button type="button" class="m-flow-card exit" data-action="qe-select" data-kind="system" data-key="boundary_rules"><strong>隐私与隔离硬红线</strong><div style="font-size:12px;margin-top:2px;">临时会话 0 采集 · real 发远端诊断须预览授权 · 真实健康信息不入 Git</div></button>
+    `;
+  }
+
+  function renderQualityMobileFlywheel() {
+    const steps = [
+      { k: "f1", label: "01 · 检索记录（JSONL + 11 类可疑信号）", cls: "" },
+      { k: "f2", label: "02 · 问题诊断（AI 结构化提案 / 手动记录）", cls: "" },
+      { k: "f3", label: "03 · 人工审核（◆ 驳回或采纳为 Badcase）", cls: "warn" },
+      { k: "f4", label: "04 · Badcase（本地沉淀 · 待解决）", cls: "" },
+      { k: "f5", label: "05 · 合成评测案例草稿（脱敏改写）", cls: "" },
+      { k: "f6", label: "06 · 人工审核入库（◆ 确认合成 → Git datasets/）", cls: "warn" },
+      { k: "f7", label: "07 · 评测执行（调真实检索 · 初筛 / AI 语义）", cls: "lit" },
+      { k: "f8", label: "08 · 基线与版本对比（结论分布与改善/退化）", cls: "lit" },
+      { k: "f9", label: "09 · 人工决策优化 RAG（◆ 绝不自动调参/改库 ↺）", cls: "warn" }
+    ];
+    return steps.map((s, idx) => `
+      <button type="button" class="m-flow-card ${s.cls}" data-action="qe-select" data-kind="flywheel" data-key="${s.k}"><strong>${esc(s.label)}</strong></button>
+      ${idx < steps.length - 1 ? `<div class="m-arrow">↓</div>` : ""}
+    `).join("");
+  }
+
+  function renderQualityBaselineAndRoadmap() {
+    const b = DATA.qualityArch.baseline;
+    const rm = DATA.qualityArch.roadmap;
+    const passPct = Math.round((b.passed / b.totalCases) * 100);
+    const partialPct = 100 - passPct;
+    const delivPct = Math.round((b.pointsDelivered / b.requiredPointsTotal) * 100);
+    const bodyPct = 100 - delivPct;
+
+    return `
+      <div class="qe-grid">
+        <div class="rq-block qe-card">
+          <div class="qe-card-top">
+            <span class="mono it-fig-tag">BASELINE</span>
+            <strong>当前初始基线（${esc(b.datasetId)} · ${b.totalCases} 个初始合成案例）</strong>
+          </div>
+
+          <div class="qe-caveat">
+            <strong class="mono" style="font-size:11px;">重要口径 · 初始基线（字面初筛）</strong>
+            <div>${esc(b.disclaimer)}</div>
+          </div>
+
+          <div class="qe-bar-block">
+            <div class="qe-bar-head">
+              <span>单案例结论分布（共 ${b.totalCases} 例）</span>
+              <span class="mono">通过 ${b.passed} · 部分通过 ${b.partial} · 失败 ${b.failed} · 异常 ${b.infraErrors}</span>
+            </div>
+            <div class="qe-stack-track" role="img" aria-label="20 个案例中通过 15、部分通过 5、失败 0">
+              <div class="qe-stack-seg pass" style="width:${passPct}%;">通过 ${b.passed}</div>
+              <div class="qe-stack-seg partial" style="width:${partialPct}%;">部分 ${b.partial}</div>
+            </div>
+          </div>
+
+          <div class="qe-bar-block">
+            <div class="qe-bar-head">
+              <span>必需证据点覆盖（共 ${b.requiredPointsTotal} 点）</span>
+              <span class="mono">已交给模型 ${b.pointsDelivered} · 仅在正文 ${b.pointsBodyOnly} · 缺失 ${b.pointsMissing}</span>
+            </div>
+            <div class="qe-stack-track" role="img" aria-label="36 个必需证据点中 29 个已交给模型、7 个仅在正文、0 个缺失">
+              <div class="qe-stack-seg pass" style="width:${delivPct}%;">摘录已覆盖 ${b.pointsDelivered}</div>
+              <div class="qe-stack-seg partial" style="width:${bodyPct}%;">仅正文 ${b.pointsBodyOnly}</div>
+            </div>
+          </div>
+
+          <p class="qe-finding-note">${esc(b.findingNote)}</p>
+
+          <div class="it-dep-pills">
+            <span class="it-dep-pill mono">分支 ${esc(b.branch)} (${esc(b.commit)})</span>
+            <span class="it-dep-pill mono">知识库指纹 ${esc(b.kbFingerprint)}</span>
+            <span class="it-dep-pill mono">测试：${esc(b.tests)}</span>
+          </div>
+        </div>
+
+        <div class="rq-block qe-card">
+          <div class="qe-card-top">
+            <span class="mono it-fig-tag">EVOLUTION</span>
+            <strong>已实现范围与后续演进（不画空壳）</strong>
+          </div>
+
+          <div class="qe-stage-group">
+            <div class="qe-stage-title done"><span class="it-live-dot" aria-hidden="true"></span>已实现（Quality v0.1 · 独立分支待合入）</div>
+            <ul class="qe-roadmap-list">
+              ${rm.done.map((x) => `<li>${esc(x)}</li>`).join("")}
+            </ul>
+          </div>
+
+          <div class="qe-stage-group">
+            <div class="qe-stage-title next">后续演进方向（规划中 · 当前未实现）</div>
+            <ul class="qe-roadmap-list planned">
+              ${rm.next.map((x) => `<li>${esc(x)}</li>`).join("")}
+            </ul>
+          </div>
+
+          <div class="qe-stage-group">
+            <div class="qe-stage-title cut">明确不做（v0.1 剪枝边界）</div>
+            <div class="it-dep-pills">
+              ${rm.notNow.map((x) => `<span class="it-dep-pill">${esc(x)}</span>`).join("")}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderQualityArchSection() {
+    const qa = DATA.qualityArch;
+    if (!qa) return "";
+    const showSys = state.qeTab === "all" || state.qeTab === "boundary";
+    const showFw = state.qeTab === "all" || state.qeTab === "flywheel";
+    const showBase = state.qeTab === "all" || state.qeTab === "baseline";
+    const sysFocus = state.qeFocus && state.qeFocus.kind === "system" ? renderQualityFocusStrip("system", state.qeFocus.key) : "";
+    const fwFocus = state.qeFocus && state.qeFocus.kind === "flywheel" ? renderQualityFocusStrip("flywheel", state.qeFocus.key) : "";
+
+    return `
+      <section id="quality-engineering-arch" class="it-section" aria-label="HerbLens Quality 检索质量工程架构">
+        <div class="it-skill-bar">
+          <div class="it-skill-meta">
+            <span class="mono" style="font-size:11px;color:var(--ink-muted);">独立本地系统（未合入 master）：</span>
+            <span class="it-active-skill">
+              <span class="it-live-dot" aria-hidden="true"></span>
+              <strong>Quality v0.1 · 双系统边界 · 人工数据飞轮 · 初始基线</strong>
+            </span>
+          </div>
+          <div class="it-skill-controls">
+            <div class="seg-bar" role="group" aria-label="质量工程视图切换">
+              <button type="button" class="seg-btn ${state.qeTab === "all" ? "active" : ""}" data-action="qe-tab" data-key="all">全景总览</button>
+              <button type="button" class="seg-btn ${state.qeTab === "boundary" ? "active" : ""}" data-action="qe-tab" data-key="boundary">图一 · 双系统边界</button>
+              <button type="button" class="seg-btn ${state.qeTab === "flywheel" ? "active" : ""}" data-action="qe-tab" data-key="flywheel">图二 · 人工飞轮</button>
+              <button type="button" class="seg-btn ${state.qeTab === "baseline" ? "active" : ""}" data-action="qe-tab" data-key="baseline">初始基线与演进</button>
+            </div>
+            <button type="button" class="arch-source-link mono" data-action="open-source" data-key="quality-engineering">📖 基线原文 §8.5 ›</button>
+          </div>
+        </div>
+
+        ${showSys ? `
+          <div class="plate it-plate">
+            <div class="plate-toolbar">
+              <div class="it-card-head">
+                <span class="mono it-fig-tag">FIG 01</span>
+                <strong>双系统架构与受控数据交换边界（HerbLens ↔ Quality）</strong>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--ink-muted);">点击任意节点或底部红线查看职责、隐私规则与源码位置</span>
+            </div>
+            <div class="svg-canvas-wrap desktop-svg-only">${renderQualityBoundarySvg()}</div>
+            <div class="mobile-flow-stack">${renderQualityMobileBoundary()}</div>
+            ${sysFocus}
+            <div class="legend-bar mono">
+              <span>通道 A 虚线=离线只读 JSONL &nbsp;&nbsp; 通道 B 实线=受限回环 HTTP（4 重门禁） &nbsp;&nbsp; ╍ 红虚线=会话与隐私红线</span>
+              <span>quality_api.py · retrieval_trace.py · quality/backend/qe/</span>
+            </div>
+          </div>
+        ` : ""}
+
+        ${showFw ? `
+          <div class="plate it-plate">
+            <div class="plate-toolbar">
+              <div class="it-card-head">
+                <span class="mono it-fig-tag">FIG 02</span>
+                <strong>人工把关的检索质量数据飞轮（9 步闭环）</strong>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--ink-muted);">点击任意步骤查看输入输出、门禁规则与对应源码</span>
+            </div>
+            <div class="svg-canvas-wrap desktop-svg-only">${renderQualityFlywheelSvg()}</div>
+            <div class="mobile-flow-stack">${renderQualityMobileFlywheel()}</div>
+            ${fwFocus}
+            <div class="legend-bar mono">
+              <span>橙色卡片=三道人工把关门禁（03 审核 / 06 入库 / 09 决策优化） &nbsp;&nbsp; ↺ 虚线=人工优化并重启后回归对比</span>
+              <span>traces.py → findings.py → curation.py → evaluation.py</span>
+            </div>
+          </div>
+        ` : ""}
+
+        ${showBase ? renderQualityBaselineAndRoadmap() : ""}
+      </section>
+    `;
+  }
   function renderInquireTreeFocusStrip(kind, key) {
     const it = DATA.inquireTree;
     if (!it || !key) return "";
@@ -2998,6 +3450,14 @@
         run: () => navigate("architecture", { mech: "skills", caseId: null }, false)
       });
     }
+    if (DATA.qualityArch) {
+      list.push({
+        group: "课题任务与运行推演", code: "Quality", title: DATA.qualityArch.title,
+        snippet: "HerbLens 与 Quality 双系统隔离边界、JSONL / 回环 HTTP、9 步人工数据飞轮、Badcase 与 20 例初始基线",
+        dest: "架构 · 06 ›",
+        run: () => navigate("architecture", { mech: "quality", caseId: null }, false)
+      });
+    }
     return list;
   })();
 
@@ -3409,11 +3869,23 @@
     } else if (act === "go-dec") {
       navigate("decisions", el.dataset.key, false);
     } else if (act === "arch-mech") {
-      state.archMech = el.dataset.key; state.archCase = null; state.archStep = 0; state.focusEntity = null; state.itFocus = null; state.ctxFocus = null;
+      state.archMech = el.dataset.key; state.archCase = null; state.archStep = 0; state.focusEntity = null; state.itFocus = null; state.ctxFocus = null; state.qeFocus = null;
       renderAll(true, false);
     } else if (act === "arch-case") {
       state.archCase = el.dataset.key || null; state.archStep = 0; state.focusEntity = null;
       renderAll(true, false);
+    } else if (act === "qe-tab") {
+      state.qeTab = el.dataset.key || "all";
+      renderAll(false, false);
+    } else if (act === "qe-select") {
+      const kind = el.dataset.kind;
+      const key = el.dataset.key;
+      if (state.qeFocus && state.qeFocus.kind === kind && state.qeFocus.key === key) state.qeFocus = null;
+      else state.qeFocus = { kind, key };
+      renderAll(false, false);
+    } else if (act === "qe-clear") {
+      state.qeFocus = null;
+      renderAll(false, false);
     } else if (act === "ctx-tab") {
       state.ctxTab = el.dataset.key || "all";
       renderAll(false, false);

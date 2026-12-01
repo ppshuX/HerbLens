@@ -1100,8 +1100,8 @@ input:focus-visible,
 /* ================= Region 3B: Architecture Layer Strip & Inquire Tree Skill View ================= */
 .arch-nav-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
   margin-bottom: 18px;
 }
 
@@ -1372,6 +1372,138 @@ input:focus-visible,
   border: 1px solid var(--border-hairline);
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
+}
+
+/* ================= Region 3C: Quality Engineering Baseline & Evolution Panel ================= */
+.qe-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+
+.qe-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qe-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  color: var(--ink-primary);
+}
+
+.qe-caveat {
+  border-left: 2.5px solid var(--semantic-amber);
+  background: var(--semantic-amber-soft);
+  color: #7C2D12;
+  padding: 9px 12px;
+  border-radius: 0 7px 7px 0;
+  font-size: 12.2px;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qe-bar-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qe-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 12.2px;
+  color: var(--ink-secondary);
+}
+
+.qe-stack-track {
+  display: flex;
+  height: 26px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+.qe-stack-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  color: #FFFFFF;
+  white-space: nowrap;
+  padding: 0 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qe-stack-seg.pass {
+  background: var(--accent-pine);
+}
+
+.qe-stack-seg.partial {
+  background: var(--semantic-amber);
+}
+
+.qe-finding-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+
+.qe-stage-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qe-stage-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.qe-stage-title.done {
+  color: var(--accent-pine);
+}
+
+.qe-stage-title.next {
+  color: var(--semantic-amber);
+}
+
+.qe-stage-title.cut {
+  color: var(--ink-muted);
+}
+
+.qe-roadmap-list {
+  margin: 0;
+  padding-left: 1.25em;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+.qe-roadmap-list.planned {
+  color: var(--semantic-pending);
 }
 
 /* ================= Region 4: Git Trunk + QOC Design Space (Embedded 70:30 Split) ================= */
@@ -1795,6 +1927,9 @@ input:focus-visible,
     gap: 26px;
     padding: 16px;
   }
+  .arch-nav-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* Narrow Tablet & Small Laptop (<= 1024px): Stack Blueprint gracefully */
@@ -1924,7 +2059,8 @@ input:focus-visible,
 
   .step-trio,
   .rq-dual,
-  .rq-chain-grid {
+  .rq-chain-grid,
+  .qe-grid {
     grid-template-columns: 1fr;
     gap: 12px;
   }
