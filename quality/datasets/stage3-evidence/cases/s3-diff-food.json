@@ -1,0 +1,46 @@
+{
+  "case_id": "s3-diff-food",
+  "title": "饮食积滞的鉴别线索与“饭后胃胀”的限制",
+  "category": "differentiation",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "饮食积滞 痰湿内阻 鉴别 饭后胃胀",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-diff-pairs"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "food-clues",
+      "description": "偏饮食积滞：按之尤甚或食后明显、嗳腐吞酸、不敢食、呕吐宿食、苔厚腻",
+      "phrases": [
+        "嗳腐吞酸、不敢食、呕吐宿食"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "not-direct",
+      "description": "单纯饭后胃胀或餐后饱胀不能直接判定为饮食积滞",
+      "phrases": [
+        "不能直接判定为饮食积滞"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}

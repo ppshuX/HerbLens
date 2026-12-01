@@ -1,0 +1,27 @@
+{
+  "case_id": "s3-gap-topic",
+  "title": "主题过滤到无条目的主题",
+  "category": "knowledge_gap",
+  "case_type": "knowledge_gap",
+  "expectation": "empty",
+  "request": {
+    "query": "证候鉴别 主症 次症",
+    "topics": [
+      "bumei"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [],
+  "evidence_points": [],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": "按不存在条目的主题过滤时应返回空结果，取材于 HerbLens 现有检索断言。"
+}

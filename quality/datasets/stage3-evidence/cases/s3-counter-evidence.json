@@ -1,0 +1,47 @@
+{
+  "case_id": "s3-counter-evidence",
+  "title": "反向证据与不确定性的使用原则",
+  "category": "uncertainty",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "反向证据 竞争证候 不确定性",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-diff-pairs"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "not-auto-exclude",
+      "description": "反向证据不等于自动排除，不得仅凭单条阴性表现排除",
+      "phrases": [
+        "反向证据 ≠ 自动排除",
+        "不得仅凭单条阴性表现排除疾病"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "mark-limits",
+      "description": "缺舌脉、按诊或客观检查时如实标注判断局限，不强行收敛为单一确定证型",
+      "phrases": [
+        "不强行收敛为单一确定证型"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}

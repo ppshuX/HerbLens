@@ -1,0 +1,47 @@
+{
+  "case_id": "s3-boundary-wybz",
+  "title": "胃阴不足证不在 S1 七证之列",
+  "category": "version_diff",
+  "case_type": "boundary",
+  "expectation": "evidence",
+  "request": {
+    "query": "胃阴不足证 痞满 主症 次症",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-s1-syndromes",
+    "kn-piman-fd-version-diff"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "not-in-s1",
+      "description": "S1 七证未将胃阴不足证列入，不同版本差异须独立对照",
+      "phrases": [
+        "未将“胃阴不足证”列入 7 证"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "term-only",
+      "description": "国标仅收录胃阴虚证（可选用词胃阴不足证）作术语概念核对，不提供病种组合阈值",
+      "phrases": [
+        "仅作术语概念核对"
+      ],
+      "required": false
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": "边界：库中没有该证候的诊断条目，但有“未列入”的说明，应检出该说明而不是编造条目。"
+}

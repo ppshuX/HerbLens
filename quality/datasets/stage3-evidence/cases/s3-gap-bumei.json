@@ -1,0 +1,25 @@
+{
+  "case_id": "s3-gap-bumei",
+  "title": "库外病种：不寐",
+  "category": "knowledge_gap",
+  "case_type": "knowledge_gap",
+  "expectation": "empty",
+  "request": {
+    "query": "不寐 心脾两虚证 主症 次症",
+    "topics": null,
+    "limit": 3
+  },
+  "acceptable_sources": [],
+  "evidence_points": [],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": "知识库只覆盖痞满与 FD；应返回空结果，取材于 HerbLens 现有检索断言。"
+}

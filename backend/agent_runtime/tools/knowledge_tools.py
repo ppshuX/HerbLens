@@ -11,10 +11,13 @@ Strict invariants:
 
 from __future__ import annotations
 
+import time
+
 from asgiref.sync import sync_to_async
 from pydantic_ai import FunctionToolset, RunContext
 
 from agent_runtime.dependencies import HerbLensDeps
+from agent_runtime.retrieval_trace import record_document, record_knowledge, record_search
 
 
 def _format_source_label(doc_id: str, title: str, version: str, section: str = "", pages: str = "") -> str:
@@ -40,10 +43,13 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
         automatically prove sufficiency for the user's specific presentation.
         """
         clamped_limit = max(1, min(int(limit), 5))
+        started = time.perf_counter()
         result = await sync_to_async(
             ctx.deps.retrieval_service.search_knowledge,
             thread_sensitive=True,
         )(query=query, topics=topics, limit=clamped_limit)
+        latency_ms = (time.perf_counter() - started) * 1000
+        citations_before = len(ctx.deps.citations_collected)
 
         ctx.deps.tool_audit_log.append(
             {
@@ -64,21 +70,36 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
                     "note": result.empty_reason,
                 }
             )
-            return (
+            empty_text = (
                 "LOCAL_KNOWLEDGE_INSUFFICIENT: 本地已核验知识库未命中足够直接的专业依据。\n"
                 f"说明：{result.empty_reason or '当前主题尚未在本地共享知识库沉淀或检索条件未覆盖。'}\n"
                 "处理要求：请区分缺失的是患者事实还是专业依据；若需进一步核实可参照 sources.md 外部权威入口，"
                 "在未取得可靠原文前必须诚实保留不确定性，不得编造证候鉴别依据。"
             )
+            record_search(
+                ctx.deps,
+                query=query,
+                topics=topics,
+                limit=clamped_limit,
+                result=result,
+                latency_ms=latency_ms,
+                tool_return=empty_text,
+                hit_labels=[],
+                citations_added=[],
+            )
+            return empty_text
 
         blocks: list[str] = [
             "【本地共享知识检索工作材料（仅供内部专业判断，不得向用户暴露检索技术参数）】",
             "注意：命中条目不等于证据充分，请结合患者实际事实、核验状态与原文范围审慎对照。",
         ]
+        hit_labels: list[list[str]] = []
         for hit in result.hits:
             source_items: list[str] = []
+            labels: list[str] = []
             for src in hit.sources:
                 label = _format_source_label(src.doc_id, src.title, src.edition_or_version, src.section, src.page_range)
+                labels.append(label)
                 ctx.deps.record_citation(label)
                 source_items.append(
                     f"[{src.doc_id}] {label}（角色：{src.evidence_role or 'supporting'}）"
@@ -103,16 +124,32 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
                 f"- 摘要与片段：\n{hit.excerpt}\n"
                 f"（如需核对完整条文，可调用 get_knowledge('{hit.knowledge_id}') 或 get_source_document(doc_id)）"
             )
+            hit_labels.append(labels)
 
-        return "\n".join(blocks)
+        text = "\n".join(blocks)
+        record_search(
+            ctx.deps,
+            query=query,
+            topics=topics,
+            limit=clamped_limit,
+            result=result,
+            latency_ms=latency_ms,
+            tool_return=text,
+            hit_labels=hit_labels,
+            citations_added=ctx.deps.citations_collected[citations_before:],
+        )
+        return text
 
     @toolset.tool
     async def get_knowledge(ctx: RunContext[HerbLensDeps], knowledge_id: str) -> str:
         """Fetch full verified curated Markdown body and provenance links by knowledge_id."""
+        started = time.perf_counter()
         detail = await sync_to_async(
             ctx.deps.retrieval_service.get_knowledge,
             thread_sensitive=True,
         )(knowledge_id, include_unverified=False)
+        latency_ms = (time.perf_counter() - started) * 1000
+        citations_before = len(ctx.deps.citations_collected)
 
         ctx.deps.tool_audit_log.append(
             {
@@ -123,14 +160,26 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
         )
 
         if detail is None:
-            return (
+            missing_text = (
                 f"KNOWLEDGE_NOT_AVAILABLE: 未找到可进入正式检索范围的知识条目 {knowledge_id!r}"
                 "（可能不存在、尚未核验或被权限/分级索引隔离）。"
             )
+            record_knowledge(
+                ctx.deps,
+                knowledge_id=knowledge_id,
+                detail=None,
+                labels=[],
+                latency_ms=latency_ms,
+                tool_return=missing_text,
+                citations_added=[],
+            )
+            return missing_text
 
         source_lines: list[str] = []
+        labels: list[str] = []
         for src in detail.sources:
             label = _format_source_label(src.doc_id, src.title, src.edition_or_version, src.section, src.page_range)
+            labels.append(label)
             ctx.deps.record_citation(label)
             source_lines.append(
                 f"- {src.doc_id}: {label}"
@@ -149,7 +198,7 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
             }
         )
 
-        return (
+        text = (
             f"# [{detail.knowledge_id}] {detail.title}\n"
             f"- 类型：{detail.entry_type} | 版本：{detail.version} | 主题：{', '.join(detail.topics)}\n"
             f"- 审核状态：{detail.review_status}"
@@ -158,6 +207,16 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
             + ("\n".join(source_lines) if source_lines else "- 无已登记文献")
             + f"\n\n## 正文\n{detail.content}"
         )
+        record_knowledge(
+            ctx.deps,
+            knowledge_id=knowledge_id,
+            detail=detail,
+            labels=labels,
+            latency_ms=latency_ms,
+            tool_return=text,
+            citations_added=ctx.deps.citations_collected[citations_before:],
+        )
+        return text
 
     @toolset.tool
     async def get_source_document(
@@ -174,6 +233,24 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
           metadata/notes only.
         - All other license statuses: metadata only.
         """
+        started = time.perf_counter()
+        citations_before = len(ctx.deps.citations_collected)
+
+        def _traced(text: str, *, doc=None, blocked: bool = False, returned: bool = False, label: str = "") -> str:
+            record_document(
+                ctx.deps,
+                document_id=document_id,
+                doc=doc,
+                load_local_text=load_local_text,
+                local_text_returned=returned,
+                blocked_for_remote=blocked,
+                label=label,
+                latency_ms=(time.perf_counter() - started) * 1000,
+                tool_return=text,
+                citations_added=ctx.deps.citations_collected[citations_before:],
+            )
+            return text
+
         # Always inspect metadata first before deciding whether local fulltext may leave the host.
         doc = await sync_to_async(
             ctx.deps.retrieval_service.get_document,
@@ -189,7 +266,7 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
                     "load_local_text": load_local_text,
                 }
             )
-            return f"DOCUMENT_NOT_FOUND: 未找到原始文献 {document_id!r}。"
+            return _traced(f"DOCUMENT_NOT_FOUND: 未找到原始文献 {document_id!r}。")
 
         local_text_blocked_for_remote = False
         if load_local_text:
@@ -218,6 +295,7 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
             }
         )
 
+        label = ""
         if doc.verification_status == "verified":
             label = _format_source_label(doc.doc_id, doc.title, doc.edition_or_version)
             ctx.deps.record_citation(label)
@@ -238,7 +316,7 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
             lines.append(f"出处标签：{label}")
         if doc.local_text and doc.license_status == "authorized_local":
             if not ctx.deps.allow_authorized_local_fulltext or ctx.deps.on_local_fulltext_read is None:
-                return "仅限本地使用，当前会话无法接收此文献全文。"
+                return _traced("仅限本地使用，当前会话无法接收此文献全文。", doc=doc, blocked=True, label=label)
             ctx.deps.on_local_fulltext_read()
         if doc.local_text:
             lines.append(f"\n[已授权本地原文]\n{doc.local_text}")
@@ -249,6 +327,12 @@ def build_knowledge_toolset() -> FunctionToolset[HerbLensDeps]:
             )
         elif load_local_text:
             lines.append("[本地原文不可用：未保存本地文件或使用权限不允许直接读取本地全文]")
-        return "\n".join(lines)
+        return _traced(
+            "\n".join(lines),
+            doc=doc,
+            blocked=local_text_blocked_for_remote,
+            returned=bool(doc.local_text),
+            label=label,
+        )
 
     return toolset

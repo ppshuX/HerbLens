@@ -1,0 +1,46 @@
+{
+  "case_id": "s3-syndrome-pwxr",
+  "title": "脾胃虚弱（寒）证（S1）主症与舌脉",
+  "category": "syndrome_criteria",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "脾胃虚弱证 喜温喜按 食少不饥",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-s1-syndromes"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "main",
+      "description": "S1 脾胃虚弱（寒）证主症：胃脘痞闷，胀满时减，喜温喜按；食少不饥",
+      "phrases": [
+        "胀满时减，喜温喜按"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "tongue",
+      "description": "参考舌脉：舌淡胖或兼齿痕，苔薄白；脉沉细或虚大无力",
+      "phrases": [
+        "舌苔薄白；脉沉细或虚大无力"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}

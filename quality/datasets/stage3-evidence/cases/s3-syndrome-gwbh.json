@@ -1,0 +1,46 @@
+{
+  "case_id": "s3-syndrome-gwbh",
+  "title": "肝胃不和证（S1）主症与次症",
+  "category": "syndrome_criteria",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "肝胃不和证 主症 次症",
+    "topics": [
+      "piman"
+    ],
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-s1-syndromes"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "main",
+      "description": "S1 肝胃不和证主症：脘腹痞闷，常因情志因素而加重；胁腹作胀",
+      "phrases": [
+        "常因情志因素而加重"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "secondary",
+      "description": "次症：喜太息、嗳气恶心，不欲食，郁郁寡欢或心烦易怒",
+      "phrases": [
+        "喜太息，嗳气恶心"
+      ],
+      "required": true
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}

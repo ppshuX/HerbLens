@@ -1,0 +1,44 @@
+{
+  "case_id": "s3-term-gwyr",
+  "title": "国标肝胃郁热证不能替换 S1 胆胃郁热证",
+  "category": "terminology",
+  "case_type": "standard",
+  "expectation": "evidence",
+  "request": {
+    "query": "胆胃郁热证 肝胃郁热证 国标术语",
+    "topics": null,
+    "limit": 3
+  },
+  "acceptable_sources": [
+    "kn-piman-fd-version-diff"
+  ],
+  "evidence_points": [
+    {
+      "point_id": "no-replace",
+      "description": "GB/T 16751.2 收录肝胃郁热证、未单列胆胃郁热证，不得用前者自动替换 S1 胆胃郁热证",
+      "phrases": [
+        "不得将 S13 肝胃郁热自动替换 S1 胆胃郁热"
+      ],
+      "required": true
+    },
+    {
+      "point_id": "category-term",
+      "description": "具有类目属性的术语一般不适用于临床诊断",
+      "phrases": [
+        "具有类目属性的术语一般不适用于临床诊断"
+      ],
+      "required": false
+    }
+  ],
+  "origin": {
+    "kind": "synthetic",
+    "finding_id": null,
+    "note": ""
+  },
+  "review": {
+    "status": "pending",
+    "reviewed_at": null,
+    "note": "由 Agent 依据 knowledge/curated/piman 条目原文起草，待人工审核"
+  },
+  "notes": ""
+}
